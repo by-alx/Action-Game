@@ -96,3 +96,12 @@ setInterval(() => {
 }, 5);
 
 http.listen(PORT, () => console.log(`Ricochet is running on http://localhost:${PORT}`));
+
+// Hosts send SIGTERM before replacing the process. Closing the sockets makes clients reconnect.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    for (const ws of wss.clients) ws.close(1012, 'Server restarting');
+    http.close();
+    setTimeout(() => process.exit(0), 500);
+  });
+}

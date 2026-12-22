@@ -25,8 +25,20 @@ For development, `npm run dev` rebuilds and restarts on changes to `src/`. `npm 
 
 It is one Node process that serves both the page and the WebSocket, so it needs a host that runs Node or Docker. Static hosts such as GitHub Pages won't work.
 
+### Render (free)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/by-alx/Action-Game)
+
+Click the button, sign in and confirm. `render.yaml` holds all the settings, including the region (Frankfurt). Choose the region before the first deploy.
+
+The free plan sleeps after 15 minutes without traffic, and the first visit then takes about a minute to load. Every push to the deployed branch redeploys and ends running matches.
+
+### Anywhere else
+
 - **Node host**: build with `npm ci && npm run build`, start with `npm start`.
-- **Docker**: use the included `Dockerfile`.
+- **Docker**: `docker build -t ricochet . && docker run -p 3000:3000 ricochet`
+
+The server listens on `PORT` (default 3000). HTTPS is up to the host; the game switches to secure WebSockets by itself.
 
 Rooms live in memory. Run a single instance, and expect a restart to end running matches. `/healthz` answers health checks.
 
