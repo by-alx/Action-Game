@@ -230,3 +230,23 @@ test('clearing a wave removes every bullet at once, even from the last robot exp
   assert.equal(game.bullets.length, 0);
   assert.equal(game.players.get(1)!.hp, 5);
 });
+
+test('every hit from steady fire counts, but a triple shot hurts once', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 300, 100);
+  place(game, 2, 340, 100);
+  let shots = 0;
+  for (let seq = 1; seq < 180 && game.players.get(2)!.alive; seq++) {
+    game.input(1, idle(seq, { fire: true }));
+    game.step();
+    shots += game.snapshot().events.filter((e) => e.k === 'fire').length;
+  }
+  assert.equal(shots, 5);
+
+  const burst = started('deathmatch', [1, 2]);
+  place(burst, 1, 300, 100).triple = 5;
+  place(burst, 2, 340, 100);
+  burst.input(1, idle(1, { fire: true }));
+  run(burst, 0.15);
+  assert.equal(burst.players.get(2)!.hp, 4);
+});

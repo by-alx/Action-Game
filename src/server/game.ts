@@ -13,6 +13,8 @@ import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 export const ROUND_SECONDS = 120;
 const COUNTDOWN = 3;
 const FIRE_COOLDOWN = 0.28;
+/** Shorter than FIRE_COOLDOWN so steady fire always counts, but a triple shot only hurts once. */
+const HURT_SECONDS = 0.2;
 const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
 const MAX_HP = 5;
@@ -232,7 +234,7 @@ export class Game {
   /** Returns false if the player could not be hurt. */
   private hurtPlayer(p: Player, by: number, bounced: boolean): boolean {
     if (!p.alive || p.safe > 0 || p.hurt > 0) return false;
-    p.hurt = 0.3;
+    p.hurt = HURT_SECONDS;
     if (p.shield) {
       p.shield = false;
       this.events.push({ k: 'block', x: round(p.x), y: round(p.y) });
