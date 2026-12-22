@@ -1,3 +1,4 @@
+import { ALL_WALLS, type Rect } from '../shared/arena.ts';
 import { newMover, stepMover, type Input, type Mover } from '../shared/physics.ts';
 import type { WorldSnap } from '../shared/protocol.ts';
 
@@ -61,13 +62,14 @@ export class Predictor {
   private pending: Input[] = [];
   private seq = 0;
   alive = false;
+  walls: Rect[] = ALL_WALLS;
 
   get dashCd() { return this.mover.dashCd; }
 
   step(controls: Omit<Input, 'seq'>): Input {
     const input = { ...controls, seq: ++this.seq };
     this.prev = { x: this.mover.x, y: this.mover.y };
-    if (this.alive) stepMover(this.mover, input);
+    if (this.alive) stepMover(this.mover, input, this.walls);
     this.pending.push(input);
     if (this.pending.length > 120) this.pending.shift();
     return input;
@@ -78,7 +80,7 @@ export class Predictor {
     if (!state) { this.alive = false; return; }
     const before = { x: this.mover.x, y: this.mover.y };
     this.mover = { ...state };
-    for (const i of this.pending) stepMover(this.mover, i);
+    for (const i of this.pending) stepMover(this.mover, i, this.walls);
     const dx = before.x - this.mover.x, dy = before.y - this.mover.y;
     this.prev.x -= dx;
     this.prev.y -= dy;

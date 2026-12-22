@@ -1,9 +1,11 @@
 # Ricochet
 
-A multiplayer arena shooter for the browser where every shot bounces. After its first bounce a bullet can hit anyone, including whoever fired it. Two to eight players join with a link; no account needed.
+A multiplayer arena shooter for the browser where every shot bounces. Bullets bounce once by default, and after that they can hit anyone, including whoever fired them. Two to eight players join with a link; no account needed.
 
 - **Deathmatch**: most kills in two minutes wins. Shooting yourself costs a point.
 - **Co-op waves**: survive robots together, with a boss every fifth wave. Also works solo.
+
+Brown crates break after three hits and grow back 20 seconds later. Pick-ups: triple shot, shield, extra bounces and health.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 

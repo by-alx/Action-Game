@@ -36,6 +36,7 @@ export const sounds = {
   dash: () => tone('sine', 200, 620, 0.14, 0.06),
   kill: () => tone('sawtooth', 320, 40, 0.4, 0.1),
   boom: () => tone('sawtooth', 170, 35, 0.3, 0.08),
+  break: () => tone('square', 190, 55, 0.2, 0.07),
   power: () => { tone('triangle', 520, 780, 0.12, 0.1); setTimeout(() => tone('triangle', 780, 1170, 0.16, 0.1), 90); },
   wave: () => tone('triangle', 220, 440, 0.5, 0.1),
 };

@@ -1,11 +1,12 @@
-import { ARENA_H, ARENA_W, CELL, WALLS } from '../shared/arena.ts';
+import { ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, WALLS, type Rect } from '../shared/arena.ts';
 import { BULLET_R, BULLET_SPEED, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
-export const POWER_LABEL: Record<PowerType, string> = { triple: 'Triple shot', shield: 'Shield', bounce: 'Extra bounces' };
-const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#7dff8a' };
+export const POWER_LABEL: Record<PowerType, string> = { triple: 'Triple shot', shield: 'Shield', bounce: 'Extra bounces', health: 'Health' };
+const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', health: '#7dff8a' };
+const CRATE_COLOR = '#c98a4b';
 const ENEMY_R: Record<EnemyType, number> = { grunt: 16, gunner: 17, splitter: 19, boss: 48 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string }
@@ -41,6 +42,7 @@ export class Renderer {
       case 'dash': this.burst(e.x, e.y, 9, 90, colorOf(e.by), 4); break;
       case 'kill': this.burst(e.x, e.y, 42, 360, colorOf(e.v), 5); this.shake = Math.max(this.shake, e.v === me ? 18 : 7); break;
       case 'boom': this.burst(e.x, e.y, e.type === 'boss' ? 110 : 22, e.type === 'boss' ? 520 : 260, ROBOT_COLOR, 4); this.shake = Math.max(this.shake, e.type === 'boss' ? 22 : 4); break;
+      case 'break': this.burst(e.x, e.y, 24, 230, CRATE_COLOR, 6); break;
       case 'power': this.burst(e.x, e.y, 18, 200, POWER_COLOR[e.type], 3); break;
     }
   }
@@ -52,7 +54,7 @@ export class Renderer {
     }
   }
 
-  draw(world: WorldSnap | null, info: Map<number, PlayerInfo>, me: number, dashCd: number, dt: number): void {
+  draw(world: WorldSnap | null, info: Map<number, PlayerInfo>, me: number, dashCd: number, walls: Rect[], dt: number): void {
     const { g, canvas } = this;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -72,11 +74,12 @@ export class Renderer {
       this.ox * dpr + (Math.random() - 0.5) * wobble * s, this.oy * dpr + (Math.random() - 0.5) * wobble * s);
 
     this.arena();
+    CRATES.forEach((c, i) => this.crate(c, world ? world.crates[i] : CRATE_HP));
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
       for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
       const mine = world.players.find((p) => p.id === me && p.alive);
-      if (mine) this.aimLine(mine, colorOf(me));
+      if (mine) this.aimLine(mine, colorOf(me), walls);
       for (const e of world.enemies) this.enemy(e[1], e[2], e[3], e[4], e[5] === 1, world);
       for (const p of world.players) if (p.alive) this.player(p, colorOf(p.id), info.get(p.id)?.name ?? '', p.id === me, dashCd, world.time);
       this.bullets(world, colorOf);
@@ -99,15 +102,35 @@ export class Renderer {
     for (const w of WALLS) g.fillRect(w.x, w.y, w.w, w.h);
   }
 
+  /** A breakable wall; cracks show how much it has taken. */
+  private crate(c: Rect, hp: number): void {
+    if (hp <= 0) return;
+    const { g } = this;
+    const { x, y, w, h } = c;
+    g.fillStyle = '#6b4526';
+    g.fillRect(x + 2, y + 2, w - 4, h - 4);
+    g.strokeStyle = CRATE_COLOR;
+    g.lineWidth = 3;
+    g.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    g.beginPath();
+    if (hp === CRATE_HP) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
+    g.stroke();
+    g.beginPath();
+    g.strokeStyle = '#1b1525';
+    if (hp < CRATE_HP) { g.moveTo(x + 8, y); g.lineTo(x + 17, y + 14); g.lineTo(x + 11, y + 24); g.lineTo(x + 20, y + h); }
+    if (hp === 1) { g.moveTo(x + w, y + 9); g.lineTo(x + 26, y + 16); g.lineTo(x + 31, y + 26); g.lineTo(x + 11, y + 24); }
+    g.stroke();
+  }
+
   /** Dotted preview of the shot up to and just past its first bounce. */
-  private aimLine(p: PlayerSnap, color: string): void {
+  private aimLine(p: PlayerSnap, color: string, walls: Rect[]): void {
     const { g } = this;
     const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * BULLET_SPEED, vy: Math.sin(p.aim) * BULLET_SPEED };
     g.beginPath();
     g.moveTo(b.x, b.y);
     let after = -1;
     for (let i = 0; i < 240 && after !== 0; i++) {
-      if (stepBullet(b) && after < 0) { g.lineTo(b.x, b.y); after = 16; }
+      if (stepBullet(b, walls) && after < 0) { g.lineTo(b.x, b.y); after = 16; }
       else if (after > 0) after--;
     }
     g.lineTo(b.x, b.y);
@@ -245,6 +268,7 @@ export class Renderer {
     g.beginPath();
     if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
     else if (type === 'bounce') { g.moveTo(x - 10, y + bob - 5); g.lineTo(x - 3, y + bob + 6); g.lineTo(x + 4, y + bob - 6); g.lineTo(x + 10, y + bob + 5); }
+    else if (type === 'health') { g.moveTo(x - 9, y + bob); g.lineTo(x + 9, y + bob); g.moveTo(x, y + bob - 9); g.lineTo(x, y + bob + 9); }
     else { g.moveTo(x - 7, y + bob - 7); g.lineTo(x + 7, y + bob - 7); g.lineTo(x + 6, y + bob + 3); g.lineTo(x, y + bob + 9); g.lineTo(x - 6, y + bob + 3); g.closePath(); }
     g.stroke();
   }

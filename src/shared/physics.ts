@@ -1,4 +1,4 @@
-import { WALLS, type Vec } from './arena.ts';
+import type { Rect, Vec } from './arena.ts';
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -24,18 +24,18 @@ export function newMover(at: Vec): Mover {
   return { x: at.x, y: at.y, vx: 0, vy: 0, dashT: 0, dashCd: 0, dashX: 0, dashY: 0 };
 }
 
-export function hitsWall(x: number, y: number, r: number): boolean {
-  for (const w of WALLS) {
+export function wallAt(x: number, y: number, r: number, walls: Rect[]): Rect | null {
+  for (const w of walls) {
     const dx = x - Math.max(w.x, Math.min(x, w.x + w.w));
     const dy = y - Math.max(w.y, Math.min(y, w.y + w.h));
-    if (dx * dx + dy * dy < r * r) return true;
+    if (dx * dx + dy * dy < r * r) return w;
   }
-  return false;
+  return null;
 }
 
 /** Push a circle out of any wall it overlaps. */
-export function resolveWalls(p: Vec, r: number): void {
-  for (const w of WALLS) {
+export function resolveWalls(p: Vec, r: number, walls: Rect[]): void {
+  for (const w of walls) {
     const nx = Math.max(w.x, Math.min(p.x, w.x + w.w));
     const ny = Math.max(w.y, Math.min(p.y, w.y + w.h));
     const dx = p.x - nx, dy = p.y - ny;
@@ -58,7 +58,7 @@ export function resolveWalls(p: Vec, r: number): void {
 }
 
 /** Advance one tick. Returns true if a dash started. */
-export function stepMover(p: Mover, input: Input): boolean {
+export function stepMover(p: Mover, input: Input, walls: Rect[]): boolean {
   let { mx, my } = input;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
@@ -83,25 +83,27 @@ export function stepMover(p: Mover, input: Input): boolean {
   }
   p.x += p.vx * DT;
   p.y += p.vy * DT;
-  resolveWalls(p, PLAYER_R);
+  resolveWalls(p, PLAYER_R, walls);
   return started;
 }
 
-/** Advance a bullet one tick, reflecting off walls. Returns true if it bounced. */
-export function stepBullet(b: { x: number; y: number; vx: number; vy: number }): boolean {
-  let bounced = false;
+/** Advance a bullet one tick, reflecting off walls. Returns the wall it bounced off, if any. */
+export function stepBullet(b: { x: number; y: number; vx: number; vy: number }, walls: Rect[]): Rect | null {
+  let hit: Rect | null = null;
   const nx = b.x + b.vx * DT;
-  if (hitsWall(nx, b.y, BULLET_R)) { b.vx = -b.vx; bounced = true; } else b.x = nx;
+  const side = wallAt(nx, b.y, BULLET_R, walls);
+  if (side) { b.vx = -b.vx; hit = side; } else b.x = nx;
   const ny = b.y + b.vy * DT;
-  if (hitsWall(b.x, ny, BULLET_R)) { b.vy = -b.vy; bounced = true; } else b.y = ny;
-  return bounced;
+  const cap = wallAt(b.x, ny, BULLET_R, walls);
+  if (cap) { b.vy = -b.vy; hit = cap; } else b.y = ny;
+  return hit;
 }
 
-export function clearPath(a: Vec, b: Vec, r: number): boolean {
+export function clearPath(a: Vec, b: Vec, r: number, walls: Rect[]): boolean {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   const n = Math.ceil(d / 10);
   for (let i = 1; i < n; i++) {
-    if (hitsWall(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, r)) return false;
+    if (wallAt(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, r, walls)) return false;
   }
   return true;
 }

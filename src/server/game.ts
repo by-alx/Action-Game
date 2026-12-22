@@ -1,18 +1,26 @@
-import { ARENA_H, ARENA_W, CELL, POWER_SPOTS, SPAWNS, type Vec } from '../shared/arena.ts';
 import {
-  BULLET_R, BULLET_SPEED, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover,
+  ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, POWER_SPOTS, SPAWNS, solidWalls, type Rect, type Vec,
+} from '../shared/arena.ts';
+import {
+  BULLET_R, BULLET_SPEED, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Input, type Mover,
 } from '../shared/physics.ts';
 import {
   ROBOT, type EnemyType, type GameEvent, type Mode, type PowerType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
-import { flowField, nextStep } from './pathing.ts';
+import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 
 export const ROUND_SECONDS = 120;
 const COUNTDOWN = 3;
 const FIRE_COOLDOWN = 0.28;
 const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
+const BOUNCES = 1;
+const BOUNCES_BOOSTED = 4;
+const HEAL = 2;
+/** Wait before health appears, and again after someone takes it. */
+const HEALTH_SECONDS = 10;
+const CRATE_REBUILD_SECONDS = 20;
 const INTERMISSION = 3;
 const MAX_ACTIVE_ENEMIES = 14;
 /** Inputs a player may bank during a network hiccup, so a sped-up client gains nothing lasting. */
@@ -55,6 +63,8 @@ export class Game {
   bullets: Bullet[] = [];
   enemies: Enemy[] = [];
   powers: Power[] = [];
+  readonly crates = CRATES.map(() => ({ hp: CRATE_HP, rebuild: 0 }));
+  walls: Rect[] = [];
   time = 0;
   countdown = COUNTDOWN;
   left = ROUND_SECONDS;
@@ -67,13 +77,16 @@ export class Game {
   private spawnTimer = 0;
   private intermission = 0;
   private powerTimer = 5;
+  private healthTimer = HEALTH_SECONDS;
   private field: Int16Array = new Int16Array();
   private fieldTimer = 0;
+  private grid: Grid = new Uint8Array();
   private readonly random: () => number;
 
   constructor(mode: Mode, ids: number[], random: () => number = Math.random) {
     this.mode = mode;
     this.random = random;
+    this.updateWalls();
     for (const id of ids) this.addPlayer(id);
   }
 
@@ -111,6 +124,7 @@ export class Game {
     if (this.countdown > 0) return;
 
     this.stepBullets();
+    this.stepCrates();
     this.stepPowers();
     if (this.mode === 'coop') {
       this.stepWave();
@@ -137,6 +151,7 @@ export class Game {
       enemies: this.enemies.map((e) =>
         [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
       powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
+      crates: this.crates.map((c) => c.hp),
       events,
     };
   }
@@ -171,7 +186,7 @@ export class Game {
       p.ack = input.seq;
       if (!p.alive) continue;
       p.aim = input.aim;
-      if (stepMover(p, input)) {
+      if (stepMover(p, input, this.walls)) {
         p.safe = Math.max(p.safe, DASH_TIME);
         this.events.push({ k: 'dash', x: round(p.x), y: round(p.y), by: p.id });
       }
@@ -183,7 +198,7 @@ export class Game {
     p.fireCd = FIRE_COOLDOWN;
     if (p.dashT === 0) p.safe = 0; // shooting gives up spawn protection
     const spread = p.triple > 0 ? [-0.16, 0, 0.16] : [0];
-    for (const s of spread) this.shoot(p, p.aim + s, BULLET_SPEED, p.id, p.bounce > 0 ? 8 : 3);
+    for (const s of spread) this.shoot(p, p.aim + s, BULLET_SPEED, p.id, p.bounce > 0 ? BOUNCES_BOOSTED : BOUNCES);
     this.events.push({ k: 'fire', x: round(p.x), y: round(p.y), by: p.id });
   }
 
@@ -251,7 +266,9 @@ export class Game {
     const kept = current.filter((b) => {
       b.life -= DT;
       if (b.life <= 0) return false;
-      if (stepBullet(b)) {
+      const wall = stepBullet(b, this.walls);
+      if (wall) {
+        this.damageCrate(CRATES.indexOf(wall));
         if (b.bouncesLeft-- <= 0) return false;
         b.bounced = true;
         this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
@@ -283,26 +300,70 @@ export class Game {
     return false;
   }
 
+  // --- crates ---
+
+  private updateWalls(): void {
+    this.walls = solidWalls(this.crates.map((c) => c.hp));
+    this.grid = blockedGrid(this.walls);
+    this.fieldTimer = 0;
+  }
+
+  /** Takes -1 for a permanent wall, which does nothing. */
+  private damageCrate(index: number): void {
+    const crate = this.crates[index];
+    if (!crate || crate.hp <= 0) return;
+    if (--crate.hp > 0) return;
+    crate.rebuild = CRATE_REBUILD_SECONDS;
+    const r = CRATES[index];
+    this.events.push({ k: 'break', x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    this.updateWalls();
+  }
+
+  private stepCrates(): void {
+    this.crates.forEach((crate, i) => {
+      if (crate.hp > 0) return;
+      crate.rebuild -= DT;
+      // Wait for the space to clear, so nobody ends up inside a crate.
+      const occupied = (at: Vec, r: number) => wallAt(at.x, at.y, r, [CRATES[i]]) !== null;
+      if (crate.rebuild > 0
+        || [...this.players.values()].some((p) => p.alive && occupied(p, PLAYER_R + 6))
+        || this.enemies.some((e) => e.type !== 'boss' && occupied(e, e.r + 6))
+        || this.bullets.some((b) => occupied(b, BULLET_R))) return;
+      crate.hp = CRATE_HP;
+      this.updateWalls();
+    });
+  }
+
   // --- power-ups ---
 
   private stepPowers(): void {
+    // Health has its own slot, so leftover power-ups can't crowd it out.
+    const health = this.powers.filter((u) => u.type === 'health').length;
     this.powerTimer -= DT;
     if (this.powerTimer <= 0) {
       this.powerTimer = 7;
-      const free = POWER_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
-      if (this.powers.length < 3) {
-        const spot = this.pick(free);
-        this.powers.push({ id: this.nextId++, type: this.pick<PowerType>(['triple', 'shield', 'bounce']), ...spot });
-      }
+      if (this.powers.length - health < 3) this.addPower(this.pick<PowerType>(['triple', 'shield', 'bounce']));
+    }
+    if (health === 0) this.healthTimer -= DT;
+    if (this.healthTimer <= 0) {
+      this.healthTimer = HEALTH_SECONDS;
+      this.addPower('health');
     }
     this.powers = this.powers.filter((u) => {
-      const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18);
+      const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18
+        && (u.type !== 'health' || q.hp < this.maxHp));
       if (!p) return true;
-      if (u.type === 'shield') p.shield = true;
+      if (u.type === 'health') p.hp = Math.min(this.maxHp, p.hp + HEAL);
+      else if (u.type === 'shield') p.shield = true;
       else p[u.type] = POWER_SECONDS;
       this.events.push({ k: 'power', x: u.x, y: u.y, by: p.id, type: u.type });
       return false;
     });
+  }
+
+  private addPower(type: PowerType): void {
+    const free = POWER_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
+    this.powers.push({ id: this.nextId++, type, ...this.pick(free) });
   }
 
   private pick<T>(list: T[]): T { return list[Math.floor(this.random() * list.length)]; }
@@ -371,7 +432,7 @@ export class Game {
     this.fieldTimer -= DT;
     if (this.fieldTimer <= 0) {
       this.fieldTimer = 0.2;
-      this.field = flowField(alive);
+      this.field = flowField(alive, this.grid);
     }
 
     for (const e of this.enemies) {
@@ -394,13 +455,13 @@ export class Game {
     let goal = target;
     // The boss hovers over inner walls; everyone else has to walk around them.
     if (e.type !== 'boss') {
-      const sees = clearPath(e, target, e.r);
+      const sees = clearPath(e, target, e.r, this.walls);
       if (e.type === 'gunner' && sees && d < 430) {
         const away = d < 260 ? -1 : 0.2;
         const ux = (target.x - e.x) / d, uy = (target.y - e.y) / d;
         goal = { x: e.x + (ux * away - uy * e.strafe) * 50, y: e.y + (uy * away + ux * e.strafe) * 50 };
         if (this.random() < 0.01) e.strafe *= -1;
-      } else if (!sees) goal = nextStep(this.field, e);
+      } else if (!sees) goal = nextStep(this.field, e, this.grid);
     }
     const g = dist(e, goal);
     if (g > 1) {
@@ -414,7 +475,7 @@ export class Game {
     e.cooldown -= DT;
     if (e.cooldown > 0) return;
     const aim = Math.atan2(target.y - e.y, target.x - e.x);
-    if (e.type === 'gunner' && clearPath(e, target, BULLET_R)) {
+    if (e.type === 'gunner' && clearPath(e, target, BULLET_R, this.walls)) {
       e.cooldown = 1.7;
       this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, ROBOT, 1);
     } else if (e.type === 'boss' && !this.insideWall(e)) {
@@ -428,9 +489,7 @@ export class Game {
 
   /** Bullets fired from within a wall would be stuck there, so a hovering boss holds its fire. */
   private insideWall(at: Vec): boolean {
-    const p = { ...at };
-    resolveWalls(p, BULLET_R);
-    return p.x !== at.x || p.y !== at.y;
+    return wallAt(at.x, at.y, BULLET_R, this.walls) !== null;
   }
 
   private separateEnemies(): void {
@@ -446,7 +505,7 @@ export class Game {
       }
     }
     for (const e of this.enemies) {
-      if (e.type !== 'boss') resolveWalls(e, e.r);
+      if (e.type !== 'boss') resolveWalls(e, e.r, this.walls);
       e.x = Math.max(CELL + e.r, Math.min(ARENA_W - CELL - e.r, e.x));
       e.y = Math.max(CELL + e.r, Math.min(ARENA_H - CELL - e.r, e.y));
     }

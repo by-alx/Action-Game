@@ -25,7 +25,7 @@
 
     <form id="join" class="panel">
       <h1>Ricochet</h1>
-      <p>Every shot bounces. After the first bounce it can hit anyone, including you.</p>
+      <p>Every shot bounces once. After that it can hit anyone, including you.</p>
       <p id="touch-note" hidden>Ricochet needs a keyboard and mouse. Open this link on a computer to play.</p>
       <label for="name">Your name</label>
       <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" required>
@@ -51,6 +51,7 @@
           <label><input type="radio" name="mode" value="coop"><span><b>Co-op waves</b>Survive the robots together. Fallen players return next wave. Works solo.</span></label>
         </fieldset>
         <p class="keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim and shoot <kbd>Space</kbd> dodge</p>
+        <p class="keys">Brown crates break after three hits and grow back.</p>
       </div>
       <button id="start" class="primary" type="button">Start</button>
       <button id="back" type="button" hidden>Back to lobby</button>

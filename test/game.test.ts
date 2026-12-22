@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SPAWNS, POWER_SPOTS } from '../src/shared/arena.ts';
-import { DT, PLAYER_R, hitsWall, stepBullet, type Input } from '../src/shared/physics.ts';
+import { ALL_WALLS, CRATES, POWER_SPOTS, SPAWNS } from '../src/shared/arena.ts';
+import { DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
 import { Game } from '../src/server/game.ts';
-import { flowField } from '../src/server/pathing.ts';
+import { blockedGrid, flowField } from '../src/server/pathing.ts';
 
 const idle = (seq: number, extra: Partial<Input> = {}): Input =>
   ({ seq, mx: 0, my: 0, dash: false, fire: false, aim: 0, ...extra });
@@ -19,9 +19,9 @@ const place = (game: Game, id: number, x: number, y: number) => Object.assign(ga
 const run = (game: Game, seconds: number) => { for (let i = 0; i < seconds / DT; i++) game.step(); };
 
 test('spawns and power-up spots are open and reachable', () => {
-  const field = flowField([SPAWNS[0]]);
+  const field = flowField([SPAWNS[0]], blockedGrid(ALL_WALLS));
   for (const s of [...SPAWNS, ...POWER_SPOTS]) {
-    assert.ok(!hitsWall(s.x, s.y, PLAYER_R), `${s.x},${s.y} is in a wall`);
+    assert.ok(!wallAt(s.x, s.y, PLAYER_R, ALL_WALLS), `${s.x},${s.y} is in a wall`);
     assert.ok(field[Math.floor(s.y / 40) * 40 + Math.floor(s.x / 40)] >= 0);
   }
 });
@@ -30,8 +30,8 @@ test('bullets reflect, keep their speed and never leave the arena', () => {
   for (let a = 0.05; a < Math.PI * 2; a += 0.13) {
     const b = { x: 800, y: 260, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560 };
     for (let i = 0; i < 600; i++) {
-      stepBullet(b);
-      assert.ok(!hitsWall(b.x, b.y, 5));
+      stepBullet(b, ALL_WALLS);
+      assert.ok(!wallAt(b.x, b.y, 5, ALL_WALLS));
     }
     assert.ok(Math.abs(Math.hypot(b.vx, b.vy) - 560) < 1e-6);
   }
@@ -157,8 +157,62 @@ test('later waves with a boss run without leaving bounds', () => {
     game.step();
     for (const e of game.enemies) {
       assert.ok(Number.isFinite(e.x) && e.x > 0 && e.x < 1600 && e.y > 0 && e.y < 880);
-      if (e.type !== 'boss') assert.ok(!hitsWall(e.x, e.y, e.r - 6), `${e.type} is stuck in a wall`);
+      if (e.type !== 'boss') assert.ok(!wallAt(e.x, e.y, e.r - 6, game.walls), `${e.type} is stuck in a wall`);
     }
   }
   assert.ok(game.enemies.some((e) => e.type === 'boss'));
+});
+
+test('a normal shot bounces once, a boosted one four times', () => {
+  for (const [boost, expected] of [[0, 1], [10, 4]]) {
+    const game = started('deathmatch', [1]);
+    place(game, 1, 800, 100).bounce = boost;
+    game.input(1, idle(1, { fire: true, aim: -1.2 }));
+    game.step();
+    game.players.get(1)!.alive = false; // out of the way
+    game.players.get(1)!.respawn = 99;
+    run(game, 5.9);
+    assert.equal(game.snapshot().events.filter((e) => e.k === 'bounce').length, expected);
+  }
+});
+
+test('a crate breaks after three hits, opens the way, and waits for space to grow back', () => {
+  const game = started('deathmatch', [1]);
+  const i = 0, c = CRATES[i], x = c.x + 20, y = c.y + 20;
+  const solid = () => wallAt(x, y, 5, game.walls) !== null;
+  for (let hit = 0; hit < 3; hit++) {
+    assert.ok(solid());
+    place(game, 1, x, y - 60).hp = 3; // its own ricochets hurt
+    game.players.get(1)!.fireCd = 0;
+    game.input(1, idle(hit + 1, { fire: true, aim: Math.PI / 2 }));
+    run(game, 0.5);
+  }
+  assert.ok(!solid());
+  assert.equal(game.snapshot().events.filter((e) => e.k === 'break').length, 1);
+  place(game, 1, x, y);
+  run(game, 21);
+  assert.ok(!solid(), 'does not grow back on top of a player');
+  place(game, 1, 100, 440);
+  run(game, 0.1);
+  assert.ok(solid());
+});
+
+test('health heals the hurt and is left alone at full health', () => {
+  const game = started('deathmatch', [1]);
+  const p = place(game, 1, 800, 260);
+  game.powers = [{ id: 99, type: 'health', x: 800, y: 260 }];
+  game.step();
+  assert.equal(game.powers.length, 1);
+  p.hp = 1;
+  game.step();
+  assert.equal(p.hp, 3);
+  assert.equal(game.powers.length, 0);
+});
+
+test('health still appears when nobody collects power-ups', () => {
+  const game = started('deathmatch', [1]);
+  place(game, 1, 100, 100);
+  run(game, 60);
+  assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
+  assert.equal(game.powers.length, 4);
 });

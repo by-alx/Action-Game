@@ -3,7 +3,7 @@ import type { Mover } from './physics.ts';
 export type Mode = 'deathmatch' | 'coop';
 export type Phase = 'lobby' | 'playing' | 'results';
 export type EnemyType = 'grunt' | 'gunner' | 'splitter' | 'boss';
-export type PowerType = 'triple' | 'shield' | 'bounce';
+export type PowerType = 'triple' | 'shield' | 'bounce' | 'health';
 
 export const MAX_PLAYERS = 8;
 export const ROOM_CODE = /^[A-Z0-9]{4,8}$/;
@@ -21,6 +21,7 @@ export type GameEvent =
   | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean }
   | { k: 'boom'; x: number; y: number; type: EnemyType }
   | { k: 'power'; x: number; y: number; by: number; type: PowerType }
+  | { k: 'break'; x: number; y: number }
   | { k: 'wave'; n: number };
 
 export interface PlayerSnap {
@@ -44,6 +45,8 @@ export interface WorldSnap {
   bullets: BulletSnap[];
   enemies: EnemySnap[];
   powers: PowerSnap[];
+  /** Health of each crate, in the order of CRATES. */
+  crates: number[];
   events: GameEvent[];
 }
 

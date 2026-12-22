@@ -25,6 +25,17 @@ export const WALLS: Rect[] = [
   ...quad(7, 5, 5, 1), ...quad(7, 6, 1, 3), ...quad(16, 3, 1, 3),
 ];
 
+/** Breakable blocks, one cell each. They only narrow routes: the arena stays connected with all of them up. */
+export const CRATES: Rect[] = [
+  ...quad(12, 5, 1, 1), ...quad(13, 5, 1, 1), ...quad(7, 9, 1, 1), ...quad(19, 5, 1, 1),
+  ...quad(3, 8, 1, 1), ...quad(4, 8, 1, 1), ...quad(17, 10, 1, 1),
+];
+export const CRATE_HP = 3;
+
+/** Everything solid right now, given the health of each crate. */
+export const solidWalls = (crateHp: number[]): Rect[] => [...WALLS, ...CRATES.filter((_, i) => crateHp[i] > 0)];
+export const ALL_WALLS: Rect[] = [...WALLS, ...CRATES];
+
 export const SPAWNS: Vec[] = [
   { x: 120, y: 120 }, { x: 1480, y: 760 }, { x: 1480, y: 120 }, { x: 120, y: 760 },
   { x: 800, y: 100 }, { x: 800, y: 780 }, { x: 100, y: 440 }, { x: 1500, y: 440 },
