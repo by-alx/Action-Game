@@ -1,0 +1,36 @@
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Vec { x: number; y: number }
+
+export const CELL = 40;
+export const COLS = 40;
+export const ROWS = 22;
+export const ARENA_W = COLS * CELL;
+export const ARENA_H = ROWS * CELL;
+
+const cells = (x: number, y: number, w: number, h: number): Rect =>
+  ({ x: x * CELL, y: y * CELL, w: w * CELL, h: h * CELL });
+
+/** Mirror a block into all four quadrants, so no spawn has an advantage. */
+const quad = (x: number, y: number, w: number, h: number): Rect[] => [
+  cells(x, y, w, h), cells(COLS - x - w, y, w, h),
+  cells(x, ROWS - y - h, w, h), cells(COLS - x - w, ROWS - y - h, w, h),
+];
+
+/** All walls sit on the cell grid; enemy pathfinding relies on that. */
+export const WALLS: Rect[] = [
+  cells(0, 0, COLS, 1), cells(0, ROWS - 1, COLS, 1),
+  cells(0, 1, 1, ROWS - 2), cells(COLS - 1, 1, 1, ROWS - 2),
+  cells(18, 10, 4, 2),
+  cells(13, 10, 1, 2), cells(26, 10, 1, 2),
+  ...quad(7, 5, 5, 1), ...quad(7, 6, 1, 3), ...quad(16, 3, 1, 3),
+];
+
+export const SPAWNS: Vec[] = [
+  { x: 120, y: 120 }, { x: 1480, y: 760 }, { x: 1480, y: 120 }, { x: 120, y: 760 },
+  { x: 800, y: 100 }, { x: 800, y: 780 }, { x: 100, y: 440 }, { x: 1500, y: 440 },
+];
+
+export const POWER_SPOTS: Vec[] = [
+  { x: 800, y: 260 }, { x: 800, y: 620 }, { x: 400, y: 440 }, { x: 1200, y: 440 },
+  { x: 390, y: 290 }, { x: 1210, y: 290 }, { x: 390, y: 590 }, { x: 1210, y: 590 },
+];

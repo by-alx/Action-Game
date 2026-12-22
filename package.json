@@ -1,0 +1,27 @@
+{
+  "name": "ricochet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer browser arena shooter where every shot bounces",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.js",
+    "dev": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

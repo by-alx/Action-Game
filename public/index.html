@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ricochet</title>
+  <meta name="description" content="A multiplayer arena shooter where every shot bounces. Share a link and play.">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header id="hud" hidden>
+    <ul id="scores"></ul>
+    <strong id="clock"></strong>
+    <div id="tools">
+      <span id="powers"></span>
+      <button id="mute" type="button">Sound on</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="game"></canvas>
+    <ul id="feed" aria-live="polite"></ul>
+    <p id="banner" aria-live="polite"></p>
+
+    <form id="join" class="panel">
+      <h1>Ricochet</h1>
+      <p>Every shot bounces. After the first bounce it can hit anyone, including you.</p>
+      <p id="touch-note" hidden>Ricochet needs a keyboard and mouse. Open this link on a computer to play.</p>
+      <label for="name">Your name</label>
+      <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" required>
+      <button id="join-button" class="primary" type="submit">Create game</button>
+      <p id="join-error" role="alert"></p>
+    </form>
+
+    <section id="lobby" class="panel" hidden>
+      <div id="results" hidden>
+        <h2 id="results-title"></h2>
+        <table><thead><tr><th>Player</th><th id="score-head">Kills</th><th>Deaths</th></tr></thead><tbody id="results-body"></tbody></table>
+      </div>
+      <div id="setup">
+        <h2>Invite friends</h2>
+        <div class="invite">
+          <input id="link" readonly aria-label="Invite link">
+          <button id="copy" type="button">Copy link</button>
+        </div>
+        <ul id="members"></ul>
+        <fieldset id="modes">
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="deathmatch"><span><b>Deathmatch</b>Most kills in 2 minutes wins. Shooting yourself costs a point.</span></label>
+          <label><input type="radio" name="mode" value="coop"><span><b>Co-op waves</b>Survive the robots together. Fallen players return next wave. Works solo.</span></label>
+        </fieldset>
+        <p class="keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim and shoot <kbd>Space</kbd> dodge</p>
+      </div>
+      <button id="start" class="primary" type="button">Start</button>
+      <button id="back" type="button" hidden>Back to lobby</button>
+      <p id="waiting">Waiting for the host to start.</p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

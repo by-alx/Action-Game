@@ -1,0 +1,263 @@
+import { DT } from '../shared/physics.ts';
+import {
+  ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
+} from '../shared/protocol.ts';
+import { isMuted, sounds, toggleMute, unlockAudio } from './audio.ts';
+import { listen, mouse, readControls, releaseAll } from './input.ts';
+import { Interpolator, Predictor } from './netstate.ts';
+import { COLORS, POWER_LABEL, Renderer } from './render.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('game');
+const nameInput = $<HTMLInputElement>('name');
+const renderer = new Renderer(canvas);
+
+let ws: WebSocket | null = null;
+let me = 0;
+let room: Extract<ServerMsg, { t: 'room' }> | null = null;
+let info = new Map<number, PlayerInfo>();
+let world = new Interpolator();
+let self = new Predictor();
+let latest: WorldSnap | null = null;
+let joined = false;
+let waveShownUntil = 0;
+
+const roomFromUrl = () => location.hash.slice(1).toUpperCase();
+const send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+const nameOf = (id: number) => (id === ROBOT ? 'A robot' : info.get(id)?.name ?? 'Someone');
+const colorOf = (id: number) => COLORS[info.get(id)?.color ?? 6];
+
+// --- connection ---
+
+function connect(): void {
+  const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = socket;
+  socket.onopen = () => send({ t: 'join', room: roomFromUrl(), name: nameInput.value });
+  socket.onmessage = (e) => receive(JSON.parse(e.data));
+  socket.onclose = () => {
+    room = null;
+    latest = null;
+    if (joined) {
+      setBanner('Connection lost. Reconnecting…');
+      setTimeout(connect, 1500);
+    } else {
+      if (!$('join-error').textContent) $('join-error').textContent = 'Could not reach the server. Try again.';
+      $<HTMLButtonElement>('join-button').disabled = false;
+    }
+    showScreens();
+  };
+}
+
+function receive(msg: ServerMsg): void {
+  if (msg.t === 'snap') {
+    if (room?.phase !== 'playing') return;
+    latest = msg.w;
+    world.push(msg.w, performance.now());
+    self.correct(msg.ack, msg.me);
+    msg.w.events.forEach(onEvent);
+    updateHud(msg.w);
+  } else if (msg.t === 'welcome') {
+    me = msg.id;
+    joined = true;
+    history.replaceState(null, '', `#${msg.room}`);
+    $<HTMLInputElement>('link').value = location.href;
+    setBanner('');
+  } else if (msg.t === 'error') {
+    joined = false;
+    $('join-error').textContent = msg.message;
+    ws?.close();
+  } else {
+    if (msg.phase === 'playing' && room?.phase !== 'playing') {
+      world = new Interpolator();
+      self = new Predictor();
+      latest = null;
+      releaseAll();
+      renderer.reset();
+      $('feed').replaceChildren();
+      (document.activeElement as HTMLElement | null)?.blur();
+    } else if (msg.phase !== 'playing') setBanner('');
+    room = msg;
+    info = new Map(msg.players.map((p) => [p.id, p]));
+    showScreens();
+  }
+}
+
+function onEvent(e: GameEvent): void {
+  renderer.effect(e, colorOf, me);
+  sounds[e.k]();
+  if (e.k === 'wave') {
+    waveShownUntil = performance.now() + 1800;
+  } else if (e.k === 'kill') {
+    const victim = nameOf(e.v);
+    if (e.by === e.v) feed(`${victim} hit themselves`);
+    else feed(`${nameOf(e.by)} got ${victim}${e.bounced ? ' off the wall' : ''}`);
+  } else if (e.k === 'power') feed(`${nameOf(e.by)} picked up ${POWER_LABEL[e.type].toLowerCase()}`);
+}
+
+// --- interface ---
+
+function el(tag: string, text = '', className = ''): HTMLElement {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function dot(id: number): HTMLElement {
+  const node = el('span', '', 'dot');
+  node.style.background = colorOf(id);
+  return node;
+}
+
+function setText(id: string, text: string): void {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+const setBanner = (text: string) => setText('banner', text);
+
+function feed(text: string): void {
+  const item = el('li', text);
+  $('feed').append(item);
+  while ($('feed').children.length > 5) $('feed').firstElementChild!.remove();
+  setTimeout(() => item.remove(), 4500);
+}
+
+function showScreens(): void {
+  const phase = room?.phase;
+  const playing = phase === 'playing';
+  document.body.classList.toggle('playing', playing);
+  $('join').hidden = joined;
+  $('hud').hidden = !playing;
+  $('lobby').hidden = !room || playing;
+  if (!room || playing) return;
+
+  const host = room.host === me;
+  $('setup').hidden = phase !== 'lobby';
+  $('results').hidden = phase !== 'results';
+  $('start').hidden = !host;
+  $('start').textContent = phase === 'results' ? 'Play again' : 'Start';
+  $('back').hidden = !host || phase !== 'results';
+  $('waiting').hidden = host;
+
+  $('members').replaceChildren(...room.players.map((p) => {
+    const li = el('li');
+    li.append(dot(p.id), el('span', p.name));
+    const tags = [p.id === me && 'you', p.id === room!.host && 'host'].filter(Boolean).join(', ');
+    if (tags) li.append(el('small', tags));
+    return li;
+  }));
+  $<HTMLFieldSetElement>('modes').disabled = !host;
+  for (const radio of document.querySelectorAll<HTMLInputElement>('#modes input')) radio.checked = radio.value === room.mode;
+  if (phase === 'results') showResults();
+}
+
+function showResults(): void {
+  const { results, mode, wave } = room!;
+  const tie = results.length > 1 && results[0].score === results[1].score;
+  $('results-title').textContent = mode === 'coop' ? `You reached wave ${wave}`
+    : tie ? 'It’s a tie' : results[0] ? `${nameOf(results[0].id)} wins` : 'Round over';
+  $('score-head').textContent = mode === 'coop' ? 'Score' : 'Kills';
+  $('results-body').replaceChildren(...results.map((r) => {
+    const tr = el('tr');
+    tr.append(el('td', nameOf(r.id)), el('td', String(r.score)), el('td', String(r.deaths)));
+    return tr;
+  }));
+}
+
+let scoresKey = '';
+function updateHud(w: WorldSnap): void {
+  const coop = room!.mode === 'coop';
+  const left = Math.ceil(w.left);
+  setText('clock', coop ? `Wave ${Math.max(1, w.wave)}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+
+  const sorted = [...w.players].sort((a, b) => b.score - a.score);
+  const key = JSON.stringify(sorted.map((p) => [p.id, p.score, p.alive, nameOf(p.id)]));
+  if (key !== scoresKey) {
+    scoresKey = key;
+    $('scores').replaceChildren(...sorted.map((p) => {
+      const li = el('li', '', `${p.id === me ? 'me' : ''} ${p.alive ? '' : 'dead'}`);
+      li.append(dot(p.id), el('span', nameOf(p.id)), el('b', String(p.score)));
+      return li;
+    }));
+  }
+
+  const mine = w.players.find((p) => p.id === me);
+  const active = mine ? [
+    mine.shield && 'Shield',
+    mine.triple > 0 && `Triple shot ${Math.ceil(mine.triple)}s`,
+    mine.bounce > 0 && `Extra bounces ${Math.ceil(mine.bounce)}s`,
+  ].filter(Boolean) : [];
+  setText('powers', active.join('  ·  '));
+
+  if (w.countdown > 0) setBanner(String(Math.ceil(w.countdown)));
+  else if (mine && !mine.alive) setBanner(coop ? 'You’re down. Back next wave.' : `Back in ${Math.ceil(mine.respawn)}`);
+  else if (performance.now() < waveShownUntil) setBanner(w.wave % 5 === 0 ? `Wave ${w.wave}: boss` : `Wave ${w.wave}`);
+  else if (coop && w.wave > 0 && w.enemies.length === 0) setBanner('Wave cleared');
+  else setBanner('');
+}
+
+// --- main loop ---
+
+let last = performance.now();
+let owed = 0;
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  let view: WorldSnap | null = null;
+
+  if (room?.phase === 'playing' && latest) {
+    const at = self.position(owed / DT, 0);
+    const target = renderer.toArena(mouse.x, mouse.y);
+    const aim = Math.atan2(target.y - at.y, target.x - at.x);
+    owed += dt;
+    const batch: InputTuple[] = [];
+    for (; owed >= DT; owed -= DT) {
+      const i = self.step({ ...readControls(), aim });
+      batch.push([i.seq, i.mx, i.my, i.dash ? 1 : 0, i.fire ? 1 : 0, Math.round(aim * 1000) / 1000]);
+    }
+    if (batch.length > 0) send({ t: 'in', i: batch });
+
+    view = world.sample(now);
+    if (view) {
+      const pos = self.position(owed / DT, dt);
+      // Your own player comes from prediction, everyone else from the delayed snapshots.
+      const mine = latest.players.find((p) => p.id === me);
+      view = { ...view, players: view.players.filter((p) => p.id !== me) };
+      if (mine) view.players.push({ ...mine, ...pos, aim, alive: mine.alive && self.alive });
+    }
+  }
+  renderer.draw(view, info, me, self.dashCd, dt);
+}
+
+// --- wiring ---
+
+function showMute(): void { $('mute').textContent = isMuted() ? 'Sound off' : 'Sound on'; }
+
+try { nameInput.value = localStorage.getItem('ricochet-name') ?? ''; } catch { /* storage blocked */ }
+if (ROOM_CODE.test(roomFromUrl())) $('join-button').textContent = 'Join game';
+$('touch-note').hidden = !matchMedia('(hover: none) and (pointer: coarse)').matches;
+showMute();
+nameInput.focus();
+listen(canvas, () => room?.phase === 'playing');
+
+$('join').addEventListener('submit', (e) => {
+  e.preventDefault();
+  unlockAudio();
+  try { localStorage.setItem('ricochet-name', nameInput.value); } catch { /* storage blocked */ }
+  $('join-error').textContent = '';
+  $<HTMLButtonElement>('join-button').disabled = true;
+  connect();
+});
+$('copy').addEventListener('click', async () => {
+  const link = $<HTMLInputElement>('link');
+  link.select();
+  try { await navigator.clipboard.writeText(link.value); } catch { document.execCommand('copy'); } // no clipboard API on plain http
+  $('copy').textContent = 'Copied';
+  setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1500);
+});
+$('modes').addEventListener('change', (e) => send({ t: 'mode', mode: (e.target as HTMLInputElement).value as Mode }));
+$('start').addEventListener('click', () => send({ t: 'start' }));
+$('back').addEventListener('click', () => send({ t: 'lobby' }));
+$('mute').addEventListener('click', () => { toggleMute(); showMute(); $('mute').blur(); });
+addEventListener('hashchange', () => location.reload());
+requestAnimationFrame(frame);

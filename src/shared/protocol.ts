@@ -1,0 +1,67 @@
+import type { Mover } from './physics.ts';
+
+export type Mode = 'deathmatch' | 'coop';
+export type Phase = 'lobby' | 'playing' | 'results';
+export type EnemyType = 'grunt' | 'gunner' | 'splitter' | 'boss';
+export type PowerType = 'triple' | 'shield' | 'bounce';
+
+export const MAX_PLAYERS = 8;
+export const ROOM_CODE = /^[A-Z0-9]{4,8}$/;
+export const NAME_MAX = 14;
+
+/** Id used for anything fired by robots. */
+export const ROBOT = -1;
+
+export type GameEvent =
+  | { k: 'fire'; x: number; y: number; by: number }
+  | { k: 'bounce'; x: number; y: number }
+  | { k: 'hit'; x: number; y: number; v: number }
+  | { k: 'block'; x: number; y: number }
+  | { k: 'dash'; x: number; y: number; by: number }
+  | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean }
+  | { k: 'boom'; x: number; y: number; type: EnemyType }
+  | { k: 'power'; x: number; y: number; by: number; type: PowerType }
+  | { k: 'wave'; n: number };
+
+export interface PlayerSnap {
+  id: number; x: number; y: number; aim: number; hp: number; maxHp: number; alive: boolean;
+  safe: boolean; shield: boolean; triple: number; bounce: number; score: number; respawn: number;
+}
+/** [id, x, y, owner id, 1 once it has bounced] */
+export type BulletSnap = [number, number, number, number, 0 | 1];
+/** [id, type, x, y, health 0..1, 1 while still materialising] */
+export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1];
+/** [id, type, x, y] */
+export type PowerSnap = [number, PowerType, number, number];
+
+export interface WorldSnap {
+  time: number;
+  countdown: number;
+  /** Seconds left (deathmatch only). */
+  left: number;
+  wave: number;
+  players: PlayerSnap[];
+  bullets: BulletSnap[];
+  enemies: EnemySnap[];
+  powers: PowerSnap[];
+  events: GameEvent[];
+}
+
+export interface PlayerInfo { id: number; name: string; color: number }
+export interface Result { id: number; score: number; deaths: number }
+
+/** Inputs travel as [seq, mx, my, dash, fire, aim]. */
+export type InputTuple = [number, number, number, 0 | 1, 0 | 1, number];
+
+export type ClientMsg =
+  | { t: 'join'; room: string; name: string }
+  | { t: 'in'; i: InputTuple[] }
+  | { t: 'mode'; mode: Mode }
+  | { t: 'start' }
+  | { t: 'lobby' };
+
+export type ServerMsg =
+  | { t: 'welcome'; id: number; room: string }
+  | { t: 'room'; phase: Phase; mode: Mode; host: number; players: PlayerInfo[]; results: Result[]; wave: number }
+  | { t: 'error'; message: string }
+  | { t: 'snap'; w: WorldSnap; ack: number; me: Mover | null };

@@ -1,0 +1,454 @@
+import { ARENA_H, ARENA_W, CELL, POWER_SPOTS, SPAWNS, type Vec } from '../shared/arena.ts';
+import {
+  BULLET_R, BULLET_SPEED, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover,
+  type Input, type Mover,
+} from '../shared/physics.ts';
+import {
+  ROBOT, type EnemyType, type GameEvent, type Mode, type PowerType, type Result, type WorldSnap,
+} from '../shared/protocol.ts';
+import { flowField, nextStep } from './pathing.ts';
+
+export const ROUND_SECONDS = 120;
+const COUNTDOWN = 3;
+const FIRE_COOLDOWN = 0.28;
+const RESPAWN_SECONDS = 2;
+const POWER_SECONDS = 10;
+const INTERMISSION = 3;
+const MAX_ACTIVE_ENEMIES = 14;
+/** Inputs a player may bank during a network hiccup, so a sped-up client gains nothing lasting. */
+const INPUT_BANK = 12;
+
+interface Player extends Mover {
+  id: number; aim: number; hp: number; alive: boolean; respawn: number;
+  safe: number; hurt: number; fireCd: number;
+  shield: boolean; triple: number; bounce: number;
+  score: number; deaths: number;
+  queue: Input[]; budget: number; ack: number;
+}
+
+interface Bullet {
+  id: number; x: number; y: number; vx: number; vy: number;
+  owner: number; bouncesLeft: number; bounced: boolean; life: number;
+}
+
+interface Enemy {
+  id: number; type: EnemyType; x: number; y: number; r: number; hp: number; maxHp: number;
+  speed: number; spawn: number; cooldown: number; spin: number; strafe: number;
+}
+
+interface Power { id: number; type: PowerType; x: number; y: number }
+
+const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
+  grunt: { r: 16, hp: 2, speed: 150 },
+  gunner: { r: 17, hp: 2, speed: 110 },
+  splitter: { r: 19, hp: 3, speed: 90 },
+  boss: { r: 48, hp: 30, speed: 65 },
+};
+
+const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** One match, with no networking. The room feeds it inputs and broadcasts its snapshots. */
+export class Game {
+  readonly mode: Mode;
+  readonly players = new Map<number, Player>();
+  bullets: Bullet[] = [];
+  enemies: Enemy[] = [];
+  powers: Power[] = [];
+  time = 0;
+  countdown = COUNTDOWN;
+  left = ROUND_SECONDS;
+  wave = 0;
+  over = false;
+
+  private events: GameEvent[] = [];
+  private nextId = 1;
+  private spawnQueue: EnemyType[] = [];
+  private spawnTimer = 0;
+  private intermission = 0;
+  private powerTimer = 5;
+  private field: Int16Array = new Int16Array();
+  private fieldTimer = 0;
+  private readonly random: () => number;
+
+  constructor(mode: Mode, ids: number[], random: () => number = Math.random) {
+    this.mode = mode;
+    this.random = random;
+    for (const id of ids) this.addPlayer(id);
+  }
+
+  get maxHp() { return this.mode === 'coop' ? 4 : 3; }
+
+  addPlayer(id: number): void {
+    const p: Player = {
+      ...newMover(this.pickSpawn()), id, aim: 0, hp: this.maxHp, alive: true, respawn: 0,
+      safe: 1.5, hurt: 0, fireCd: 0, shield: false, triple: 0, bounce: 0,
+      score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
+    };
+    this.players.set(id, p);
+  }
+
+  removePlayer(id: number): void { this.players.delete(id); }
+
+  input(id: number, input: Input): void {
+    const p = this.players.get(id);
+    if (!p || input.seq <= (p.queue.at(-1)?.seq ?? p.ack)) return;
+    p.queue.push(input);
+    if (p.queue.length > 60) p.queue.shift();
+  }
+
+  results(): Result[] {
+    return [...this.players.values()]
+      .map(({ id, score, deaths }) => ({ id, score, deaths }))
+      .sort((a, b) => b.score - a.score || a.deaths - b.deaths);
+  }
+
+  step(): void {
+    if (this.over) return;
+    this.time += DT;
+    if (this.countdown > 0) this.countdown = Math.max(0, this.countdown - DT);
+    for (const p of this.players.values()) this.stepPlayer(p);
+    if (this.countdown > 0) return;
+
+    this.stepBullets();
+    this.stepPowers();
+    if (this.mode === 'coop') {
+      this.stepWave();
+      this.stepEnemies();
+      if (this.players.size > 0 && [...this.players.values()].every((p) => !p.alive)) this.over = true;
+    } else {
+      this.left -= DT;
+      if (this.left <= 0) this.over = true;
+    }
+  }
+
+  /** World state for clients. Clears the pending events, so call it once per broadcast. */
+  snapshot(): WorldSnap {
+    const events = this.events;
+    this.events = [];
+    return {
+      time: round(this.time * 1000), countdown: round(this.countdown), left: Math.max(0, round(this.left)), wave: this.wave,
+      players: [...this.players.values()].map((p) => ({
+        id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: this.maxHp, alive: p.alive,
+        safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce),
+        score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
+      })),
+      bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, b.bounced ? 1 : 0]),
+      enemies: this.enemies.map((e) =>
+        [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
+      powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
+      events,
+    };
+  }
+
+  /** The exact state a client needs to replay its unacknowledged inputs. */
+  moverOf(id: number): { ack: number; me: Mover | null } {
+    const p = this.players.get(id);
+    if (!p) return { ack: 0, me: null };
+    const { x, y, vx, vy, dashT, dashCd, dashX, dashY } = p;
+    return { ack: p.ack, me: p.alive ? { x, y, vx, vy, dashT, dashCd, dashX, dashY } : null };
+  }
+
+  // --- players ---
+
+  private stepPlayer(p: Player): void {
+    // These run on server time, not on inputs, so a silent client cannot freeze its own invulnerability.
+    p.safe = Math.max(0, p.safe - DT);
+    p.hurt = Math.max(0, p.hurt - DT);
+    p.fireCd = Math.max(0, p.fireCd - DT);
+    p.triple = Math.max(0, p.triple - DT);
+    p.bounce = Math.max(0, p.bounce - DT);
+
+    if (!p.alive && this.mode === 'deathmatch') {
+      p.respawn -= DT;
+      if (p.respawn <= 0) this.revive(p);
+    }
+
+    p.budget = Math.min(INPUT_BANK, p.budget + 1);
+    while (p.budget >= 1 && p.queue.length > 0) {
+      const input = p.queue.shift()!;
+      p.budget--;
+      p.ack = input.seq;
+      if (!p.alive) continue;
+      p.aim = input.aim;
+      if (stepMover(p, input)) {
+        p.safe = Math.max(p.safe, DASH_TIME);
+        this.events.push({ k: 'dash', x: round(p.x), y: round(p.y), by: p.id });
+      }
+      if (input.fire && p.fireCd === 0 && this.countdown === 0) this.fire(p);
+    }
+  }
+
+  private fire(p: Player): void {
+    p.fireCd = FIRE_COOLDOWN;
+    if (p.dashT === 0) p.safe = 0; // shooting gives up spawn protection
+    const spread = p.triple > 0 ? [-0.16, 0, 0.16] : [0];
+    for (const s of spread) this.shoot(p, p.aim + s, BULLET_SPEED, p.id, p.bounce > 0 ? 8 : 3);
+    this.events.push({ k: 'fire', x: round(p.x), y: round(p.y), by: p.id });
+  }
+
+  private shoot(from: Vec, angle: number, speed: number, owner: number, bounces: number): void {
+    this.bullets.push({
+      id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      owner, bouncesLeft: bounces, bounced: false, life: 6,
+    });
+  }
+
+  private revive(p: Player): void {
+    if (!p.alive) {
+      Object.assign(p, newMover(this.pickSpawn()));
+      p.alive = true;
+      p.safe = 1.5;
+    }
+    p.hp = this.maxHp;
+  }
+
+  /** The spawn point farthest from anything dangerous. */
+  private pickSpawn(): Vec {
+    const others: Vec[] = [...this.players.values()].filter((p) => p.alive);
+    others.push(...this.enemies);
+    let best = SPAWNS[0], bestD = -1;
+    for (const s of SPAWNS) {
+      const d = Math.min(9999, ...others.map((o) => dist(o, s)));
+      if (d > bestD) { best = s; bestD = d; }
+    }
+    return best;
+  }
+
+  /** Returns false if the player could not be hurt. */
+  private hurtPlayer(p: Player, by: number, bounced: boolean): boolean {
+    if (!p.alive || p.safe > 0 || p.hurt > 0) return false;
+    p.hurt = 0.3;
+    if (p.shield) {
+      p.shield = false;
+      this.events.push({ k: 'block', x: round(p.x), y: round(p.y) });
+      return true;
+    }
+    p.hp--;
+    if (p.hp > 0) {
+      this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id });
+      return true;
+    }
+    p.alive = false;
+    p.deaths++;
+    p.respawn = RESPAWN_SECONDS;
+    p.triple = p.bounce = 0;
+    if (this.mode === 'deathmatch') {
+      const killer = this.players.get(by);
+      if (killer === p) p.score--;
+      else if (killer) killer.score++;
+    }
+    this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by, bounced });
+    return true;
+  }
+
+  // --- bullets ---
+
+  private stepBullets(): void {
+    // Exploding robots add bullets while this runs; they start moving next tick.
+    const current = this.bullets;
+    this.bullets = [];
+    const kept = current.filter((b) => {
+      b.life -= DT;
+      if (b.life <= 0) return false;
+      if (stepBullet(b)) {
+        if (b.bouncesLeft-- <= 0) return false;
+        b.bounced = true;
+        this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
+      }
+      return !this.bulletHits(b);
+    });
+    this.bullets = kept.concat(this.bullets);
+  }
+
+  /** The core rule: a bounced bullet hurts anyone, including whoever fired it. */
+  private bulletHits(b: Bullet): boolean {
+    const fromPlayer = b.owner !== ROBOT;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.safe > 0 || dist(b, p) > PLAYER_R + BULLET_R) continue;
+      const friendly = fromPlayer && (p.id === b.owner || this.mode === 'coop');
+      if (friendly && !b.bounced) continue;
+      this.hurtPlayer(p, b.owner, b.bounced);
+      return true;
+    }
+    if (!fromPlayer && !b.bounced) return false;
+    for (const e of this.enemies) {
+      if (e.spawn > 0 || e.hp <= 0 || dist(b, e) > e.r + BULLET_R) continue;
+      if (!fromPlayer && e.type === 'boss') continue; // or it would slowly defeat itself
+      e.hp--;
+      if (e.hp <= 0) this.killEnemy(e, b.owner);
+      else this.events.push({ k: 'hit', x: Math.round(b.x), y: Math.round(b.y), v: ROBOT });
+      return true;
+    }
+    return false;
+  }
+
+  // --- power-ups ---
+
+  private stepPowers(): void {
+    this.powerTimer -= DT;
+    if (this.powerTimer <= 0) {
+      this.powerTimer = 7;
+      const free = POWER_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
+      if (this.powers.length < 3) {
+        const spot = this.pick(free);
+        this.powers.push({ id: this.nextId++, type: this.pick<PowerType>(['triple', 'shield', 'bounce']), ...spot });
+      }
+    }
+    this.powers = this.powers.filter((u) => {
+      const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18);
+      if (!p) return true;
+      if (u.type === 'shield') p.shield = true;
+      else p[u.type] = POWER_SECONDS;
+      this.events.push({ k: 'power', x: u.x, y: u.y, by: p.id, type: u.type });
+      return false;
+    });
+  }
+
+  private pick<T>(list: T[]): T { return list[Math.floor(this.random() * list.length)]; }
+
+  // --- co-op waves ---
+
+  private stepWave(): void {
+    if (this.spawnQueue.length > 0) {
+      this.spawnTimer -= DT;
+      if (this.spawnTimer <= 0 && this.enemies.length < MAX_ACTIVE_ENEMIES) {
+        this.spawnTimer = 0.5;
+        this.spawnEnemy(this.spawnQueue.shift()!);
+      }
+      return;
+    }
+    if (this.enemies.length > 0) return;
+    // Wave 1 starts straight away; later ones follow a breather.
+    if (this.wave > 0 && this.intermission === 0) {
+      this.intermission = INTERMISSION;
+      for (const p of this.players.values()) this.revive(p);
+    }
+    this.intermission = Math.max(0, this.intermission - DT);
+    if (this.intermission === 0) this.startWave(this.wave + 1);
+  }
+
+  startWave(n: number): void {
+    this.wave = n;
+    const count = Math.round(3 + n * 1.5 + (this.players.size - 1) * (1 + n * 0.5));
+    const pool: EnemyType[] = ['grunt', 'grunt'];
+    if (n >= 2) pool.push('gunner');
+    if (n >= 3) pool.push('splitter');
+    if (n >= 6) pool.push('gunner', 'splitter');
+    const boss = n % 5 === 0;
+    this.spawnQueue = Array.from({ length: boss ? Math.ceil(count / 2) : count }, () => this.pick(pool));
+    if (boss) this.spawnQueue.unshift('boss');
+    this.events.push({ k: 'wave', n });
+  }
+
+  spawnEnemy(type: EnemyType, at?: Vec): void {
+    const base = ENEMY[type];
+    const alive = [...this.players.values()].filter((p) => p.alive);
+    const far = SPAWNS.filter((s) => alive.every((p) => dist(p, s) > 260));
+    const pos = at ?? this.pick(far.length > 0 ? far : SPAWNS);
+    const hp = type === 'boss' ? base.hp + (this.players.size - 1) * 15 + this.wave * 2 : base.hp;
+    this.enemies.push({
+      id: this.nextId++, type, x: pos.x, y: pos.y, r: base.r, hp, maxHp: hp,
+      speed: type === 'boss' ? base.speed : base.speed + Math.min(70, this.wave * 5),
+      spawn: 1, cooldown: 1 + this.random(), spin: 0, strafe: this.random() < 0.5 ? -1 : 1,
+    });
+  }
+
+  private killEnemy(e: Enemy, by: number): void {
+    const killer = this.players.get(by);
+    if (killer) killer.score += e.type === 'boss' ? 10 : 1;
+    this.events.push({ k: 'boom', x: Math.round(e.x), y: Math.round(e.y), type: e.type });
+    if (e.type === 'splitter') this.ring(e, 8, 240, this.random() * Math.PI);
+  }
+
+  private ring(from: Vec, count: number, speed: number, offset: number): void {
+    for (let i = 0; i < count; i++) this.shoot(from, offset + (i / count) * Math.PI * 2, speed, ROBOT, 1);
+  }
+
+  private stepEnemies(): void {
+    const alive = [...this.players.values()].filter((p) => p.alive);
+    if (alive.length === 0) return;
+    this.fieldTimer -= DT;
+    if (this.fieldTimer <= 0) {
+      this.fieldTimer = 0.2;
+      this.field = flowField(alive);
+    }
+
+    for (const e of this.enemies) {
+      if (e.spawn > 0) { e.spawn -= DT; continue; }
+      if (e.hp <= 0) continue;
+      const target = alive.reduce((a, b) => (dist(b, e) < dist(a, e) ? b : a));
+      this.moveEnemy(e, target);
+      this.enemyAttack(e, target);
+      for (const p of alive) {
+        if (dist(p, e) < e.r + PLAYER_R - 2 && this.hurtPlayer(p, ROBOT, false)) p.hurt = 0.8;
+      }
+    }
+
+    this.separateEnemies();
+    this.enemies = this.enemies.filter((e) => e.hp > 0);
+  }
+
+  private moveEnemy(e: Enemy, target: Vec): void {
+    const d = dist(e, target) || 1;
+    let goal = target;
+    // The boss hovers over inner walls; everyone else has to walk around them.
+    if (e.type !== 'boss') {
+      const sees = clearPath(e, target, e.r);
+      if (e.type === 'gunner' && sees && d < 430) {
+        const away = d < 260 ? -1 : 0.2;
+        const ux = (target.x - e.x) / d, uy = (target.y - e.y) / d;
+        goal = { x: e.x + (ux * away - uy * e.strafe) * 50, y: e.y + (uy * away + ux * e.strafe) * 50 };
+        if (this.random() < 0.01) e.strafe *= -1;
+      } else if (!sees) goal = nextStep(this.field, e);
+    }
+    const g = dist(e, goal);
+    if (g > 1) {
+      const step = Math.min(g, e.speed * DT);
+      e.x += ((goal.x - e.x) / g) * step;
+      e.y += ((goal.y - e.y) / g) * step;
+    }
+  }
+
+  private enemyAttack(e: Enemy, target: Vec): void {
+    e.cooldown -= DT;
+    if (e.cooldown > 0) return;
+    const aim = Math.atan2(target.y - e.y, target.x - e.x);
+    if (e.type === 'gunner' && clearPath(e, target, BULLET_R)) {
+      e.cooldown = 1.7;
+      this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, ROBOT, 1);
+    } else if (e.type === 'boss' && !this.insideWall(e)) {
+      e.cooldown = 1.5;
+      e.spin++;
+      if (e.spin % 2) this.ring(e, 14, 230, e.spin * 0.35);
+      else for (const s of [-0.2, 0, 0.2]) this.shoot(e, aim + s, 340, ROBOT, 1);
+    } else return;
+    this.events.push({ k: 'fire', x: Math.round(e.x), y: Math.round(e.y), by: ROBOT });
+  }
+
+  /** Bullets fired from within a wall would be stuck there, so a hovering boss holds its fire. */
+  private insideWall(at: Vec): boolean {
+    const p = { ...at };
+    resolveWalls(p, BULLET_R);
+    return p.x !== at.x || p.y !== at.y;
+  }
+
+  private separateEnemies(): void {
+    const list = this.enemies.filter((e) => e.type !== 'boss' && e.spawn <= 0);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const d = dist(a, b), overlap = a.r + b.r - d;
+        if (overlap <= 0) continue;
+        const ux = d > 0 ? (b.x - a.x) / d : 1, uy = d > 0 ? (b.y - a.y) / d : 0;
+        a.x -= (ux * overlap) / 2; a.y -= (uy * overlap) / 2;
+        b.x += (ux * overlap) / 2; b.y += (uy * overlap) / 2;
+      }
+    }
+    for (const e of this.enemies) {
+      if (e.type !== 'boss') resolveWalls(e, e.r);
+      e.x = Math.max(CELL + e.r, Math.min(ARENA_W - CELL - e.r, e.x));
+      e.y = Math.max(CELL + e.r, Math.min(ARENA_H - CELL - e.r, e.y));
+    }
+  }
+}
