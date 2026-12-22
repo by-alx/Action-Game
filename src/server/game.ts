@@ -15,6 +15,7 @@ const COUNTDOWN = 3;
 const FIRE_COOLDOWN = 0.28;
 const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
+const MAX_HP = 5;
 const BOUNCES = 1;
 const BOUNCES_BOOSTED = 4;
 const HEAL = 2;
@@ -90,11 +91,9 @@ export class Game {
     for (const id of ids) this.addPlayer(id);
   }
 
-  get maxHp() { return this.mode === 'coop' ? 4 : 3; }
-
   addPlayer(id: number): void {
     const p: Player = {
-      ...newMover(this.pickSpawn()), id, aim: 0, hp: this.maxHp, alive: true, respawn: 0,
+      ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
       safe: 1.5, hurt: 0, fireCd: 0, shield: false, triple: 0, bounce: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
@@ -127,8 +126,8 @@ export class Game {
     this.stepCrates();
     this.stepPowers();
     if (this.mode === 'coop') {
-      this.stepWave();
       this.stepEnemies();
+      this.stepWave(); // after the enemies, so a cleared wave counts in the same tick
       if (this.players.size > 0 && [...this.players.values()].every((p) => !p.alive)) this.over = true;
     } else {
       this.left -= DT;
@@ -143,7 +142,7 @@ export class Game {
     return {
       time: round(this.time * 1000), countdown: round(this.countdown), left: Math.max(0, round(this.left)), wave: this.wave,
       players: [...this.players.values()].map((p) => ({
-        id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: this.maxHp, alive: p.alive,
+        id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: MAX_HP, alive: p.alive,
         safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce),
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
       })),
@@ -215,7 +214,7 @@ export class Game {
       p.alive = true;
       p.safe = 1.5;
     }
-    p.hp = this.maxHp;
+    p.hp = MAX_HP;
   }
 
   /** The spawn point farthest from anything dangerous. */
@@ -351,9 +350,9 @@ export class Game {
     }
     this.powers = this.powers.filter((u) => {
       const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18
-        && (u.type !== 'health' || q.hp < this.maxHp));
+        && (u.type !== 'health' || q.hp < MAX_HP));
       if (!p) return true;
-      if (u.type === 'health') p.hp = Math.min(this.maxHp, p.hp + HEAL);
+      if (u.type === 'health') p.hp = Math.min(MAX_HP, p.hp + HEAL);
       else if (u.type === 'shield') p.shield = true;
       else p[u.type] = POWER_SECONDS;
       this.events.push({ k: 'power', x: u.x, y: u.y, by: p.id, type: u.type });
@@ -383,6 +382,7 @@ export class Game {
     // Wave 1 starts straight away; later ones follow a breather.
     if (this.wave > 0 && this.intermission === 0) {
       this.intermission = INTERMISSION;
+      this.bullets = [];
       for (const p of this.players.values()) this.revive(p);
     }
     this.intermission = Math.max(0, this.intermission - DT);

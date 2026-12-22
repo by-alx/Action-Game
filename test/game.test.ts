@@ -37,11 +37,11 @@ test('bullets reflect, keep their speed and never leave the arena', () => {
   }
 });
 
-test('a direct hit damages the target and three kill it', () => {
+test('five hits kill a player, who then respawns', () => {
   const game = started('deathmatch', [1, 2]);
   place(game, 1, 300, 100);
   place(game, 2, 500, 100);
-  for (let seq = 1; seq < 90; seq++) { game.input(1, idle(seq, { fire: true })); game.step(); }
+  for (let seq = 1; seq < 180; seq++) { game.input(1, idle(seq, { fire: true })); game.step(); }
   assert.equal(game.players.get(2)!.alive, false);
   assert.equal(game.players.get(1)!.score, 1);
   run(game, 2.1);
@@ -64,9 +64,9 @@ test('co-op shots pass through teammates until they bounce', () => {
   place(game, 2, 200, 100);
   game.input(1, idle(1, { fire: true, aim: Math.PI }));
   run(game, 0.2);
-  assert.equal(game.players.get(2)!.hp, 4);
+  assert.equal(game.players.get(2)!.hp, 5);
   run(game, 0.6);
-  assert.equal(game.players.get(2)!.hp, 3);
+  assert.equal(game.players.get(2)!.hp, 4);
 });
 
 test('a shield absorbs one hit', () => {
@@ -75,7 +75,7 @@ test('a shield absorbs one hit', () => {
   place(game, 2, 400, 100).shield = true;
   game.input(1, idle(1, { fire: true }));
   run(game, 0.3);
-  assert.equal(game.players.get(2)!.hp, 3);
+  assert.equal(game.players.get(2)!.hp, 5);
   assert.equal(game.players.get(2)!.shield, false);
 });
 
@@ -215,4 +215,18 @@ test('health still appears when nobody collects power-ups', () => {
   run(game, 60);
   assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
   assert.equal(game.powers.length, 4);
+});
+
+test('clearing a wave removes every bullet at once, even from the last robot exploding', () => {
+  const game = started('coop', [1]);
+  place(game, 1, 300, 100);
+  run(game, 0.1);
+  Object.assign(game, { spawnQueue: [], enemies: [] });
+  game.spawnEnemy('splitter', { x: 400, y: 100 });
+  Object.assign(game.enemies[0], { spawn: 0, hp: 1 });
+  game.input(1, idle(1, { fire: true }));
+  for (let i = 0; i < 60 && game.enemies.length > 0; i++) game.step();
+  assert.equal(game.enemies.length, 0);
+  assert.equal(game.bullets.length, 0);
+  assert.equal(game.players.get(1)!.hp, 5);
 });
