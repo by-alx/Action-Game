@@ -1,5 +1,5 @@
 import {
-  ARENA_H, ARENA_W, CELL, CRATES, PICKUP_SPOTS, SPAWNS, crateMaxHp, solidWalls, type Rect, type Vec,
+  ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
   BULLET_R, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
@@ -23,14 +23,14 @@ const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
 const MAX_HP = 5;
 const BOUNCES_BOOSTED = 3;
-/** At most six pickups lie around: these, plus one health. */
+/** At most six pickups are around, in crates or lying open: these, plus one health. */
 const MAX_WEAPONS = 3;
 const MAX_POWERS = 2;
 const WEAPON_SPAWN_SECONDS = 6;
 const HEAL = 2;
 /** Wait before health appears, and again after someone takes it. */
 const HEALTH_SECONDS = 10;
-const CRATE_REBUILD_SECONDS = 20;
+const BRICK_REBUILD_SECONDS = 20;
 const INTERMISSION = 3;
 const MAX_ACTIVE_ENEMIES = 14;
 /** Inputs a player may bank during a network hiccup, so a sped-up client gains nothing lasting. */
@@ -62,6 +62,9 @@ interface Enemy {
   speed: number; spawn: number; cooldown: number; spin: number; strafe: number;
 }
 
+/** Hides a weapon or bonus until someone destroys it. */
+interface Crate { id: number; x: number; y: number; rect: Rect; hp: number; type: PickupType }
+
 interface Power { id: number; type: PickupType; x: number; y: number }
 
 const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
@@ -81,7 +84,8 @@ export class Game {
   bullets: Bullet[] = [];
   enemies: Enemy[] = [];
   powers: Power[] = [];
-  readonly crates = CRATES.map((_, i) => ({ hp: crateMaxHp(i), rebuild: 0 }));
+  readonly bricks = BRICKS.map(() => ({ hp: BRICK_HP, rebuild: 0 }));
+  crates: Crate[] = [];
   walls: Rect[] = [];
   time = 0;
   countdown = COUNTDOWN;
@@ -141,7 +145,7 @@ export class Game {
     if (this.countdown > 0) return;
 
     this.stepBullets();
-    this.stepCrates();
+    this.stepBricks();
     this.stepPowers();
     if (this.mode === 'coop') {
       this.stepEnemies();
@@ -169,7 +173,8 @@ export class Game {
       enemies: this.enemies.map((e) =>
         [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
       powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
-      crates: this.crates.map((c) => round(c.hp)),
+      bricks: this.bricks.map((c) => round(c.hp)),
+      crates: this.crates.map((c) => [c.id, c.x, c.y, round(c.hp)]),
       events,
     };
   }
@@ -251,7 +256,7 @@ export class Game {
     const enemies = this.enemies.filter((e) => inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
     for (const q of players) this.hurtPlayer(q, { by: p.id, damage, bounced: false, weapon: 'katana' });
     for (const e of enemies) this.hurtEnemy(e, damage, p.id, e);
-    CRATES.forEach((c, i) => { if (inArc({ x: c.x + CELL / 2, y: c.y + CELL / 2 }, 0)) this.damageCrate(i, damage); });
+    this.damageWalls((at) => inArc(at, 0), damage);
   }
 
   /** Splash damage: hurts everyone nearby, the shooter and teammates included. Walls give cover. */
@@ -262,16 +267,14 @@ export class Game {
       if (gap > BLAST_RADIUS || !clearPath(b, at, 1, this.walls)) return 0;
       return gap < BLAST_RADIUS / 3 ? b.damage : gap < (BLAST_RADIUS * 2) / 3 ? b.damage - 1 : b.damage - 2;
     };
-    // Work everything out before crates break, so they still count as cover.
+    // Work everything out before walls break, so they still count as cover.
     const players = [...this.players.values()].filter((p) => p.alive).map((p) => ({ p, damage: damageAt(p, PLAYER_R) }));
     const enemies = this.enemies.map((e) => ({ e, damage: damageAt(e, e.r) }));
     for (const { p, damage } of players) {
       this.bulletHurts(b, p, damage);
     }
     for (const { e, damage } of enemies) if (damage > 0) this.hurtEnemy(e, damage, b.owner, e);
-    CRATES.forEach((c, i) => {
-      if (dist(b, { x: c.x + CELL / 2, y: c.y + CELL / 2 }) < BLAST_RADIUS) this.damageCrate(i, b.damage);
-    });
+    this.damageWalls((at) => dist(b, at) < BLAST_RADIUS, b.damage);
   }
 
   private revive(p: Player): void {
@@ -353,7 +356,7 @@ export class Game {
     const wall = stepBullet(b, this.walls, dt);
     if (wall) {
       if (b.weapon === 'rocket') { this.explode(b); return false; }
-      this.damageCrate(CRATES.indexOf(wall), b.damage);
+      this.damageWall(wall, b.damage);
       if (b.weapon !== 'flame') this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
       if (!b.inside) {
         if (b.bouncesLeft-- <= 0) return false;
@@ -400,62 +403,89 @@ export class Game {
     else this.events.push({ k: 'hit', x: Math.round(at.x), y: Math.round(at.y), v: ROBOT, damage });
   }
 
-  // --- crates ---
+  // --- breakable walls and crates ---
 
   private updateWalls(): void {
-    this.walls = solidWalls(this.crates.map((c) => c.hp));
+    this.walls = solidWalls(this.bricks.map((c) => c.hp), this.crates.map((c) => c.rect));
     this.grid = blockedGrid(this.walls);
     this.fieldTimer = 0;
   }
 
-  /** Takes -1 for a permanent wall, which does nothing. */
-  private damageCrate(index: number, damage: number): void {
-    const crate = this.crates[index];
-    if (!crate || crate.hp <= 0) return;
-    crate.hp = Math.max(0, crate.hp - damage);
+  /** Permanent walls shrug it off. */
+  private damageWall(wall: Rect, damage: number): void {
+    const crate = this.crates.find((c) => c.rect === wall);
+    if (crate) this.damageCrate(crate, damage);
+    else this.damageBrick(BRICKS.indexOf(wall), damage);
+  }
+
+  /** Damages everything breakable whose centre is in the given area. */
+  private damageWalls(inArea: (centre: Vec) => boolean, damage: number): void {
+    BRICKS.forEach((r, i) => { if (inArea({ x: r.x + CELL / 2, y: r.y + CELL / 2 })) this.damageBrick(i, damage); });
+    for (const c of [...this.crates]) if (inArea(c)) this.damageCrate(c, damage);
+  }
+
+  private damageCrate(crate: Crate, damage: number): void {
+    crate.hp -= damage;
     if (crate.hp > 0) return;
-    crate.rebuild = CRATE_REBUILD_SECONDS;
-    const r = CRATES[index];
-    this.events.push({ k: 'break', x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    this.crates = this.crates.filter((c) => c !== crate);
+    this.powers.push({ id: this.nextId++, type: crate.type, x: crate.x, y: crate.y });
+    this.events.push({ k: 'break', x: crate.x, y: crate.y, crate: true });
     this.updateWalls();
   }
 
-  private stepCrates(): void {
-    this.crates.forEach((crate, i) => {
-      if (crate.hp > 0) return;
-      crate.rebuild -= DT;
-      // Wait for the space to clear, so nobody ends up inside a crate.
-      const occupied = (at: Vec, r: number) => wallAt(at.x, at.y, r, [CRATES[i]]) !== null;
-      if (crate.rebuild > 0
-        || [...this.players.values()].some((p) => p.alive && occupied(p, PLAYER_R + 6))
-        || this.enemies.some((e) => e.type !== 'boss' && occupied(e, e.r + 6))
-        || this.bullets.some((b) => occupied(b, BULLET_R))) return;
-      crate.hp = crateMaxHp(i);
+  /** Whether anything would be stuck if a wall appeared here. */
+  private occupied(rect: Rect): boolean {
+    const touches = (at: Vec, r: number) => wallAt(at.x, at.y, r, [rect]) !== null;
+    return [...this.players.values()].some((p) => p.alive && touches(p, PLAYER_R + 6))
+      || this.enemies.some((e) => e.type !== 'boss' && touches(e, e.r + 6))
+      || this.bullets.some((b) => touches(b, BULLET_R));
+  }
+
+  private damageBrick(index: number, damage: number): void {
+    const brick = this.bricks[index];
+    if (!brick || brick.hp <= 0) return;
+    brick.hp = Math.max(0, brick.hp - damage);
+    if (brick.hp > 0) return;
+    brick.rebuild = BRICK_REBUILD_SECONDS;
+    const r = BRICKS[index];
+    this.events.push({ k: 'break', x: r.x + r.w / 2, y: r.y + r.h / 2, crate: false });
+    this.updateWalls();
+  }
+
+  private stepBricks(): void {
+    this.bricks.forEach((brick, i) => {
+      if (brick.hp > 0) return;
+      brick.rebuild -= DT;
+      // Wait for the space to clear, so nobody ends up inside a wall.
+      if (brick.rebuild > 0 || this.occupied(BRICKS[i])) return;
+      brick.hp = BRICK_HP;
       this.updateWalls();
     });
   }
 
-  // --- power-ups ---
+  // --- pickups ---
 
   private stepPowers(): void {
-    // Health has its own slot, so leftover power-ups can't crowd it out.
-    const health = this.powers.filter((u) => u.type === 'health').length;
-    const weapons = this.powers.filter((u) => u.type in WEAPONS).length;
+    // Health has its own slot, so leftover pickups can't crowd it out.
+    const around = [...this.powers, ...this.crates].map((u) => u.type);
+    const health = around.filter((t) => t === 'health').length;
+    const weapons = around.filter((t) => t in WEAPONS).length;
     this.powerTimer -= DT;
     if (this.powerTimer <= 0) {
       this.powerTimer = 7;
-      if (this.powers.length - health - weapons < MAX_POWERS) this.addPickup(this.pick<PowerType>(['triple', 'shield', 'bounce']));
+      if (around.length - health - weapons < MAX_POWERS) this.addCrate(this.pick<PowerType>(['triple', 'shield', 'bounce']));
     }
     if (health === 0) this.healthTimer -= DT;
     if (this.healthTimer <= 0) {
       this.healthTimer = HEALTH_SECONDS;
-      this.addPickup('health');
+      const spot = this.freeSpot();
+      if (spot) this.powers.push({ id: this.nextId++, type: 'health', ...spot });
     }
     this.weaponTimer -= DT;
     if (this.weaponTimer <= 0) {
       this.weaponTimer = WEAPON_SPAWN_SECONDS;
-      const missing = WEAPON_PICKUPS.filter((w) => !this.powers.some((u) => u.type === w));
-      if (weapons < MAX_WEAPONS) this.addPickup(this.pick(missing) as PickupType);
+      const missing = WEAPON_PICKUPS.filter((w) => !around.includes(w as PickupType));
+      if (weapons < MAX_WEAPONS) this.addCrate(this.pick(missing) as PickupType);
     }
     this.powers = this.powers.filter((u) => {
       const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18
@@ -474,9 +504,16 @@ export class Game {
     });
   }
 
-  private addPickup(type: PickupType): void {
-    const free = PICKUP_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
-    this.powers.push({ id: this.nextId++, type, ...this.pick(free) });
+  private addCrate(type: PickupType): void {
+    const spot = this.freeSpot();
+    if (!spot) return;
+    this.crates.push({ id: this.nextId++, ...spot, rect: crateRect(spot), hp: CRATE_HP, type });
+    this.updateWalls();
+  }
+
+  private freeSpot(): Vec | undefined {
+    const taken = [...this.powers, ...this.crates];
+    return this.pick(PICKUP_SPOTS.filter((s) => !taken.some((u) => u.x === s.x && u.y === s.y) && !this.occupied(crateRect(s))));
   }
 
   private pick<T>(list: T[]): T { return list[Math.floor(this.random() * list.length)]; }

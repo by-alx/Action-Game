@@ -24,7 +24,7 @@ export type GameEvent =
   | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean; w: WeaponType | null }
   | { k: 'boom'; x: number; y: number; type: EnemyType }
   | { k: 'power'; x: number; y: number; by: number; type: PickupType }
-  | { k: 'break'; x: number; y: number }
+  | { k: 'break'; x: number; y: number; crate: boolean }
   | { k: 'wave'; n: number };
 
 export interface PlayerSnap {
@@ -39,6 +39,9 @@ export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1];
 /** [id, type, x, y] */
 export type PowerSnap = [number, PickupType, number, number];
 
+/** [id, x, y, health]. What's inside stays secret until it breaks. */
+export type CrateSnap = [number, number, number, number];
+
 export interface WorldSnap {
   time: number;
   countdown: number;
@@ -49,8 +52,9 @@ export interface WorldSnap {
   bullets: BulletSnap[];
   enemies: EnemySnap[];
   powers: PowerSnap[];
-  /** Health of each crate, in the order of CRATES. */
-  crates: number[];
+  /** Health of each brick wall, in the order of BRICKS. */
+  bricks: number[];
+  crates: CrateSnap[];
   events: GameEvent[];
 }
 

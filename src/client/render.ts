@@ -1,4 +1,4 @@
-import { ARENA_H, ARENA_W, CELL, CRATES, WALLS, crateMaxHp, isSegment, type Rect } from '../shared/arena.ts';
+import { ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, WALLS, crateRect, type Rect } from '../shared/arena.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
@@ -57,7 +57,7 @@ export class Renderer {
       case 'dash': this.burst(e.x, e.y, 9, 90, colorOf(e.by), 4); break;
       case 'kill': this.burst(e.x, e.y, 42, 360, colorOf(e.v), 5); this.shake = Math.max(this.shake, e.v === me ? 18 : 7); break;
       case 'boom': this.burst(e.x, e.y, e.type === 'boss' ? 110 : 22, e.type === 'boss' ? 520 : 260, ROBOT_COLOR, 4); this.shake = Math.max(this.shake, e.type === 'boss' ? 22 : 4); break;
-      case 'break': this.burst(e.x, e.y, 24, 230, CRATE_COLOR, 6); break;
+      case 'break': this.burst(e.x, e.y, 24, 230, e.crate ? CRATE_COLOR : '#a08cc4', 6); break;
       case 'power': this.burst(e.x, e.y, 18, 200, pickupColor(e.type), 3); break;
     }
   }
@@ -89,7 +89,8 @@ export class Renderer {
       this.ox * dpr + (Math.random() - 0.5) * wobble * s, this.oy * dpr + (Math.random() - 0.5) * wobble * s);
 
     this.arena();
-    CRATES.forEach((c, i) => this.crate(c, (world ? world.crates[i] : crateMaxHp(i)) / crateMaxHp(i), isSegment(i)));
+    BRICKS.forEach((c, i) => this.brick(c, (world ? world.bricks[i] : BRICK_HP) / BRICK_HP));
+    for (const [, x, y, hp] of world?.crates ?? []) this.crate(crateRect({ x, y }), hp / CRATE_HP);
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
       for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
@@ -119,34 +120,45 @@ export class Renderer {
     for (const w of WALLS) g.fillRect(w.x, w.y, w.w, w.h);
   }
 
-  /** A breakable box or brick wall segment; cracks show how much it has taken. */
-  private crate(c: Rect, health: number, segment: boolean): void {
+  /** A breakable wall. */
+  private brick(c: Rect, health: number): void {
     if (health <= 0) return;
     const { g } = this;
     const { x, y, w, h } = c;
     g.lineWidth = 3;
-    if (segment) {
-      g.fillStyle = '#6a5a8c';
-      g.fillRect(x, y, w, h);
-      g.strokeStyle = '#3a2f4f';
-      g.beginPath();
-      for (const row of [0, 1, 2, 3]) {
-        const top = y + row * 10;
-        g.moveTo(x, top + 10); g.lineTo(x + w, top + 10);
-        for (const seam of row % 2 ? [10, 30] : [20]) { g.moveTo(x + seam, top); g.lineTo(x + seam, top + 10); }
-      }
-      g.stroke();
-      g.strokeStyle = '#a08cc4';
-      g.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    } else {
-      g.fillStyle = '#6b4526';
-      g.fillRect(x + 2, y + 2, w - 4, h - 4);
-      g.strokeStyle = CRATE_COLOR;
-      g.strokeRect(x + 3, y + 3, w - 6, h - 6);
-      g.beginPath();
-      if (health > 0.8) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
-      g.stroke();
+    g.fillStyle = '#6a5a8c';
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = '#3a2f4f';
+    g.beginPath();
+    for (const row of [0, 1, 2, 3]) {
+      const top = y + row * 10;
+      g.moveTo(x, top + 10); g.lineTo(x + w, top + 10);
+      for (const seam of row % 2 ? [10, 30] : [20]) { g.moveTo(x + seam, top); g.lineTo(x + seam, top + 10); }
     }
+    g.stroke();
+    g.strokeStyle = '#a08cc4';
+    g.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    this.cracks(c, health);
+  }
+
+  /** A crate with an unknown pickup inside. */
+  private crate(c: Rect, health: number): void {
+    const { g } = this;
+    const { x, y, w, h } = c;
+    g.fillStyle = '#6b4526';
+    g.fillRect(x + 1, y + 1, w - 2, h - 2);
+    g.lineWidth = 4;
+    g.strokeStyle = CRATE_COLOR;
+    g.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    g.font = '700 25px "Trebuchet MS", sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = WEAPON_COLOR;
+    g.fillText('?', x + w / 2, y + h / 2 + 9);
+    this.cracks(c, health);
+  }
+
+  private cracks({ x, y, w, h }: Rect, health: number): void {
+    const { g } = this;
     g.beginPath();
     g.strokeStyle = '#1b1525';
     g.lineWidth = 4;

@@ -1,4 +1,4 @@
-import { solidWalls } from '../shared/arena.ts';
+import { crateRect, solidWalls } from '../shared/arena.ts';
 import { DT } from '../shared/physics.ts';
 import {
   ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
@@ -53,7 +53,9 @@ function connect(): void {
 function receive(msg: ServerMsg): void {
   if (msg.t === 'snap') {
     if (room?.phase !== 'playing') return;
-    if (msg.w.crates.join() !== latest?.crates.join()) self.walls = solidWalls(msg.w.crates);
+    if (msg.w.bricks.join() !== latest?.bricks.join() || msg.w.crates.join() !== latest?.crates.join()) {
+      self.walls = solidWalls(msg.w.bricks, msg.w.crates.map(([, x, y]) => crateRect({ x, y })));
+    }
     latest = msg.w;
     world.push(msg.w, performance.now());
     self.correct(msg.ack, msg.me);

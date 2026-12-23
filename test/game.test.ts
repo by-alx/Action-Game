@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ALL_WALLS, CRATES, PICKUP_SPOTS, SPAWNS } from '../src/shared/arena.ts';
+import { ALL_WALLS, BRICKS, PICKUP_SPOTS, SPAWNS, crateRect } from '../src/shared/arena.ts';
 import type { WeaponType } from '../src/shared/weapons.ts';
 import { DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
@@ -175,11 +175,11 @@ test('shots only bounce with the power-up, then three times', () => {
   }
 });
 
-test('a crate breaks after three hits, opens the way, and waits for space to grow back', () => {
+test('a brick wall breaks after five hits, opens the way, and waits for space to grow back', () => {
   const game = started('deathmatch', [1]);
-  const i = 0, c = CRATES[i], x = c.x + 20, y = c.y + 20;
+  const i = 0, c = BRICKS[i], x = c.x + 20, y = c.y + 20;
   const solid = () => wallAt(x, y, 5, game.walls) !== null;
-  for (let hit = 0; hit < 3; hit++) {
+  for (let hit = 0; hit < 5; hit++) {
     assert.ok(solid());
     place(game, 1, x, y - 60);
     game.input(1, idle(hit + 1, { fire: true, aim: Math.PI / 2 }));
@@ -212,7 +212,8 @@ test('health still appears when nobody collects power-ups', () => {
   place(game, 1, 100, 100);
   run(game, 60);
   assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
-  assert.equal(game.powers.length, 6, 'and there is a limit overall');
+  assert.equal(game.powers.length, 1, 'everything else is in crates');
+  assert.equal(game.crates.length, 5, 'and there is a limit');
 });
 
 test('clearing a wave removes every bullet at once, even from the last robot exploding', () => {
@@ -390,4 +391,32 @@ test('shooting out part of a big wall opens a route, which closes again', () => 
   place(game, 1, 100, 100);
   run(game, 21);
   assert.ok(blocked());
+});
+
+test('crates in every spot at once leave all routes open and spawns clear', () => {
+  const walls = [...ALL_WALLS, ...PICKUP_SPOTS.map(crateRect)];
+  const grid = blockedGrid(walls);
+  const field = flowField([SPAWNS[0]], grid);
+  assert.equal(field.filter((d, i) => !grid[i] && d < 0).length, 0, 'cut-off cells');
+  for (const s of SPAWNS) assert.ok(!wallAt(s.x, s.y, PLAYER_R + 6, walls), `${s.x},${s.y}`);
+});
+
+test('a crate hides its content until it is destroyed, then drops it', () => {
+  const game = started('deathmatch', [1]);
+  run(game, 2.1);
+  assert.equal(game.crates.length, 1);
+  const { x, y, type } = game.crates[0];
+  assert.equal(JSON.stringify(game.snapshot()).includes(type), false, 'clients are not told');
+  place(game, 1, x - 60, y);
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.5);
+  assert.equal(game.crates.length, 1, 'one pistol shot is not enough');
+  game.input(1, idle(2, { fire: true }));
+  run(game, 0.2);
+  assert.equal(game.crates.length, 0);
+  assert.deepEqual(game.powers.map((u) => [u.type, u.x, u.y]), [[type, x, y]]);
+  assert.equal(wallAt(x, y, 5, game.walls), null);
+  place(game, 1, x, y);
+  game.step();
+  assert.equal(game.players.get(1)!.weapon, type);
 });

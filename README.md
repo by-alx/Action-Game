@@ -5,7 +5,7 @@ A multiplayer arena shooter for the browser with six weapons, ricochets and brea
 - **Deathmatch**: most kills in two minutes wins. Blowing yourself up costs a point.
 - **Co-op waves**: survive robots together, with a boss every fifth wave. Also works solo.
 
-Everyone starts with a pistol. Weapons found in the arena last 12 seconds, shown by the ring around the player. Kills with one add time, up to 12 seconds: 5 for a player, 2 for a robot.
+Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy one to see what's inside. Weapons last 12 seconds, shown by the ring around the player. Kills with one add time, up to 12 seconds: 5 for a player, 2 for a robot.
 
 | Weapon | Effect |
 |---|---|
@@ -16,7 +16,7 @@ Everyone starts with a pistol. Weapons found in the arena last 12 seconds, shown
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
 
-Other pickups are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle), shield and health. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brown crates (3 health) and the brick parts of the big walls (5 health) can be destroyed and grow back after 20 seconds.
+The bonuses are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle) and shield. Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
