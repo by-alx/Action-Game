@@ -193,6 +193,9 @@ function updateHud(w: WorldSnap): void {
     mine.triple > 0 && `Triple shot ${Math.ceil(mine.triple)}s`,
     mine.speed > 0 && `Speed ${Math.ceil(mine.speed)}s`,
     mine.doubleDash > 0 && `Double dash ${Math.ceil(mine.doubleDash)}s`,
+    mine.shock > 0 && `Chain lightning ${Math.ceil(mine.shock)}s`,
+    mine.vampire > 0 && `Vampire ${Math.ceil(mine.vampire)}s`,
+    mine.berserk > 0 && `Berserk ${Math.ceil(mine.berserk)}s`,
     mine.bounce > 0 && `Bouncing shots ${Math.ceil(mine.bounce)}s`,
   ].filter(Boolean) : [];
   setText('powers', active.join('  ·  '));

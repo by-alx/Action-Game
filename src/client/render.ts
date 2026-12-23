@@ -6,10 +6,12 @@ import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECOND
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
 export const PICKUP_LABEL: Record<PickupType, string> = {
-  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash', health: 'Health',
+  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash',
+  shock: 'Chain lightning', vampire: 'Vampire', berserk: 'Berserk', health: 'Health',
   mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
 };
-const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0', health: '#7dff8a' };
+const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0',
+  shock: '#dbe4ff', vampire: '#e0447c', berserk: '#ff5a36', health: '#7dff8a' };
 const CRATE_COLOR = '#c98a4b';
 const WEAPON_COLOR = '#ffd23f';
 const pickupColor = (type: PickupType) => POWER_COLOR[type as PowerType] ?? WEAPON_COLOR;
@@ -19,6 +21,8 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 
 interface Swing { by: number; aim: number; life: number }
 interface Blast { x: number; y: number; life: number }
+interface Zap { path: [number, number][]; life: number }
+const ZAP_SECONDS = 0.2;
 const SWING_SECONDS = 0.16;
 const BLAST_SECONDS = 0.35;
 
@@ -28,6 +32,7 @@ export class Renderer {
   private particles: Particle[] = [];
   private swings: Swing[] = [];
   private blasts: Blast[] = [];
+  private zaps: Zap[] = [];
   private trails = new Map<number, { x: number; y: number }[]>();
   private shake = 0;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,7 +45,7 @@ export class Renderer {
     this.g = canvas.getContext('2d')!;
   }
 
-  reset(): void { this.particles = []; this.swings = []; this.blasts = []; this.trails.clear(); this.shake = 0; }
+  reset(): void { this.particles = []; this.swings = []; this.blasts = []; this.zaps = []; this.trails.clear(); this.shake = 0; }
 
   toArena(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
@@ -52,6 +57,8 @@ export class Renderer {
       case 'bounce': this.burst(e.x, e.y, 5, 130, '#f4eefb', 2); break;
       case 'hit': this.burst(e.x, e.y, 9, 190, e.v === ROBOT ? ROBOT_COLOR : colorOf(e.v), 3); if (e.v === me) this.shake = Math.max(this.shake, 3 + e.damage * 6); break;
       case 'fire': if (e.w === 'katana') this.swings.push({ by: e.by, aim: e.aim, life: SWING_SECONDS }); break;
+      case 'zap': this.zaps.push({ path: e.path, life: ZAP_SECONDS }); break;
+      case 'heal': this.burst(e.x, e.y, 16, 150, POWER_COLOR.vampire, 5); break;
       case 'blast': this.blasts.push({ x: e.x, y: e.y, life: BLAST_SECONDS }); this.burst(e.x, e.y, 50, 420, '#ff9a3f', 6); this.shake = Math.max(this.shake, 14); break;
       case 'block': this.burst(e.x, e.y, 16, 220, POWER_COLOR.shield, 3); break;
       case 'dash': this.burst(e.x, e.y, 9, 90, colorOf(e.by), 4); break;
@@ -101,6 +108,7 @@ export class Renderer {
       this.bullets(world, colorOf);
     }
     this.drawBlasts(dt);
+    this.drawZaps(dt);
     this.drawParticles(dt);
     this.swings = this.swings.filter((s) => (s.life -= dt) > 0);
   }
@@ -195,6 +203,7 @@ export class Renderer {
 
   private player(p: PlayerSnap, color: string, name: string, mine: boolean, dashCd: number, time: number): void {
     const { g } = this;
+    this.auras(p, time);
     if (p.speed > 0) this.burst(p.x, p.y, 1, 40, POWER_COLOR.speed, 6); // leaves a trail
     g.globalAlpha = p.safe && Math.floor(time / 90) % 2 ? 0.45 : 1;
     g.save();
@@ -393,6 +402,61 @@ export class Renderer {
     g.globalAlpha = 1;
   }
 
+  private drawZaps(dt: number): void {
+    const { g } = this;
+    this.zaps = this.zaps.filter((z) => (z.life -= dt) > 0);
+    for (const z of this.zaps) {
+      g.beginPath();
+      g.moveTo(...z.path[0]);
+      for (let i = 1; i < z.path.length; i++) {
+        const [ax, ay] = z.path[i - 1], [bx, by] = z.path[i];
+        const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) / 22));
+        for (let s = 1; s < steps; s++) {
+          g.lineTo(ax + ((bx - ax) * s) / steps + (Math.random() - 0.5) * 20, ay + ((by - ay) * s) / steps + (Math.random() - 0.5) * 20);
+        }
+        g.lineTo(bx, by);
+      }
+      g.globalAlpha = z.life / ZAP_SECONDS;
+      g.lineWidth = 8;
+      g.strokeStyle = '#6f8cff';
+      g.stroke();
+      g.lineWidth = 3;
+      g.strokeStyle = '#fff';
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** What opponents should know about: a pulsing glow for berserk, circling dots for the others. */
+  private auras(p: PlayerSnap, time: number): void {
+    const { g } = this;
+    if (p.berserk > 0) {
+      disc(g, p.x, p.y, PLAYER_R + 16 + Math.sin(time / 90) * 4);
+      g.fillStyle = 'rgba(255, 70, 40, .4)';
+      g.fill();
+    }
+    const circling = (['shock', 'vampire'] as const).filter((b) => p[b] > 0);
+    circling.forEach((b, i) => {
+      for (const half of [0, Math.PI]) {
+        const a = time / 220 + half + (i * Math.PI) / 2;
+        disc(g, p.x + Math.cos(a) * (PLAYER_R + 14), p.y + Math.sin(a) * (PLAYER_R + 14), 4);
+        g.fillStyle = POWER_COLOR[b];
+        g.fill();
+      }
+    });
+  }
+
+  private label(type: PickupType, x: number, y: number): void {
+    const { g } = this;
+    g.font = '700 14px "Trebuchet MS", sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 4;
+    g.strokeStyle = '#100c16';
+    g.strokeText(PICKUP_LABEL[type], x, y);
+    g.fillStyle = pickupColor(type);
+    g.fillText(PICKUP_LABEL[type], x, y);
+  }
+
   private weaponPickup(type: WeaponType, x: number, y: number, bob: number): void {
     const { g } = this;
     g.fillStyle = '#100c16';
@@ -404,13 +468,7 @@ export class Renderer {
     g.translate(x - 20, y + bob);
     drawWeapon(g, type);
     g.restore();
-    g.font = '700 14px "Trebuchet MS", sans-serif';
-    g.textAlign = 'center';
-    g.lineWidth = 4;
-    g.strokeStyle = '#100c16';
-    g.strokeText(PICKUP_LABEL[type as PickupType], x, y + 33);
-    g.fillStyle = WEAPON_COLOR;
-    g.fillText(PICKUP_LABEL[type as PickupType], x, y + 33);
+    this.label(type as PickupType, x, y + 33);
   }
 
   private power(type: PickupType, x: number, y: number, time: number): void {
@@ -425,13 +483,17 @@ export class Renderer {
     g.stroke();
     g.beginPath();
     const by = y + bob;
-    if (type === 'speed') { g.moveTo(x + 3, by - 11); g.lineTo(x - 6, by + 2); g.lineTo(x + 5, by - 1); g.lineTo(x - 3, by + 11); }
+    if (type === 'shock') { g.moveTo(x + 3, by - 11); g.lineTo(x - 6, by + 2); g.lineTo(x + 5, by - 1); g.lineTo(x - 3, by + 11); }
+    else if (type === 'vampire') { g.moveTo(x, by - 11); g.quadraticCurveTo(x + 15, by + 9, x, by + 9); g.quadraticCurveTo(x - 15, by + 9, x, by - 11); }
+    else if (type === 'berserk') { g.moveTo(x, by - 11); g.lineTo(x, by + 3); g.moveTo(x, by + 7); g.lineTo(x, by + 10); }
+    else if (type === 'speed') for (const [dy, left] of [[-6, -4], [0, -10], [6, -2]]) { g.moveTo(x + left, by + dy); g.lineTo(x + 10, by + dy); }
     else if (type === 'doubleDash') for (const dx of [-8, 1]) { g.moveTo(x + dx, by - 8); g.lineTo(x + dx + 8, by); g.lineTo(x + dx, by + 8); }
     else if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
     else if (type === 'bounce') { g.moveTo(x - 10, y + bob - 5); g.lineTo(x - 3, y + bob + 6); g.lineTo(x + 4, y + bob - 6); g.lineTo(x + 10, y + bob + 5); }
     else if (type === 'health') { g.moveTo(x - 9, y + bob); g.lineTo(x + 9, y + bob); g.moveTo(x, y + bob - 9); g.lineTo(x, y + bob + 9); }
     else { g.moveTo(x - 7, y + bob - 7); g.lineTo(x + 7, y + bob - 7); g.lineTo(x + 6, y + bob + 3); g.lineTo(x, y + bob + 9); g.lineTo(x - 6, y + bob + 3); g.closePath(); }
     g.stroke();
+    if (type !== 'health') this.label(type, x, y + 38);
   }
 
   private drawParticles(dt: number): void {

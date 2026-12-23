@@ -213,7 +213,7 @@ test('health still appears when nobody collects power-ups', () => {
   run(game, 60);
   assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
   assert.equal(game.powers.length, 1, 'everything else is in crates');
-  assert.equal(game.crates.length, 5, 'and there is a limit');
+  assert.equal(game.crates.length, 6, 'and there is a limit');
 });
 
 test('clearing a wave removes every bullet at once, even from the last robot exploding', () => {
@@ -467,5 +467,62 @@ test('prediction matches the server with both movement bonuses under lag', () =>
     game.step();
     const { ack } = game.moverOf(1), p = game.players.get(1)!;
     if (ack > 0) assert.ok(Math.hypot(track[ack].x - p.x, track[ack].y - p.y) < 1e-6, `input ${ack}`);
+  }
+});
+
+test('chain lightning jumps to three more enemies at half damage, but not through walls or back', () => {
+  const game = started('deathmatch', [1, 2, 3, 4, 5, 6]);
+  place(game, 1, 100, 60).shock = 5;
+  [2, 3, 4, 5].forEach((id, i) => place(game, id, 200 + i * 150, i % 2 ? 100 : 60));
+  place(game, 6, 800, 60);
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.3);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((id) => game.players.get(id)!.hp), [5, 4, 4.5, 4.5, 4.5, 5]);
+  assert.equal(game.snapshot().events.filter((e) => e.k === 'zap').length, 1);
+
+  const walled = started('deathmatch', [1, 2, 3]);
+  place(walled, 1, 500, 140).shock = 5;
+  place(walled, 2, 600, 140);
+  place(walled, 3, 720, 140); // the post at 640-680 is in between
+  walled.input(1, idle(1, { fire: true }));
+  run(walled, 0.3);
+  assert.equal(walled.players.get(2)!.hp, 4);
+  assert.equal(walled.players.get(3)!.hp, 5);
+});
+
+test('chain lightning spares co-op teammates and credits robot kills', () => {
+  const game = started('coop', [1, 2]);
+  place(game, 1, 100, 60).shock = 5;
+  place(game, 2, 250, 100);
+  arm(game, 1, 'sniper');
+  for (const x of [200, 300, 400]) { game.spawnEnemy('grunt', { x, y: 60 }); }
+  for (const e of game.enemies) Object.assign(e, { spawn: 0, hp: 1 });
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.1);
+  assert.equal(game.players.get(1)!.score, 3);
+  assert.equal(game.players.get(2)!.hp, 5);
+});
+
+test('vampire gives 1 health per kill, up to the maximum', () => {
+  for (const [hp, expected] of [[2, 3], [4.5, 5]]) {
+    const game = started('deathmatch', [1, 2]);
+    Object.assign(place(game, 1, 300, 100), { hp, vampire: 5 });
+    place(game, 2, 350, 100).hp = 1;
+    game.input(1, idle(1, { fire: true }));
+    run(game, 0.2);
+    assert.equal(game.players.get(2)!.alive, false);
+    assert.equal(game.players.get(1)!.hp, expected);
+  }
+});
+
+test('berserk raises damage dealt and taken by half', () => {
+  for (const [who, expected] of [[1, 3.5], [2, 3.5], [0, 4]]) {
+    const game = started('deathmatch', [1, 2]);
+    place(game, 1, 300, 100);
+    place(game, 2, 350, 100);
+    if (who) game.players.get(who)!.berserk = 5;
+    game.input(1, idle(1, { fire: true }));
+    run(game, 0.2);
+    assert.equal(game.players.get(2)!.hp, expected);
   }
 });

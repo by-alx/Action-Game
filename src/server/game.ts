@@ -20,13 +20,23 @@ const COUNTDOWN = 3;
 const TOUCH_IMMUNITY = 0.8;
 const SHIELD_IMMUNITY = 0.5;
 const RESPAWN_SECONDS = 2;
-const POWER_SECONDS = 10;
-const BONUSES: PowerType[] = ['triple', 'shield', 'bounce', 'speed', 'doubleDash'];
+/** How long each bonus lasts. The shield, not listed, stays until it blocks a hit. */
+const BONUS_SECONDS = { triple: 10, bounce: 10, speed: 10, doubleDash: 10, shock: 10, vampire: 15, berserk: 10 };
+type TimedBonus = keyof typeof BONUS_SECONDS;
+const TIMED = Object.keys(BONUS_SECONDS) as TimedBonus[];
+const BONUSES: PowerType[] = [...TIMED, 'shield'];
+/** Berserk multiplies damage dealt and damage taken by this. */
+const BERSERK_FACTOR = 1.5;
+/** Lightning jumps from a hit enemy to the next one in reach, for a share of the hit's damage. */
+const SHOCK_JUMPS = 3;
+const SHOCK_REACH = 200;
+const SHOCK_SHARE = 0.5;
+const VAMPIRE_HEAL = 1;
 const MAX_HP = 5;
 const BOUNCES_BOOSTED = 3;
-/** At most six pickups are around, in crates or lying open: these, plus one health. */
+/** At most seven pickups are around, in crates or lying open: these, plus one health. */
 const MAX_WEAPONS = 3;
-const MAX_POWERS = 2;
+const MAX_POWERS = 3;
 const WEAPON_SPAWN_SECONDS = 6;
 const HEAL = 2;
 /** Wait before health appears, and again after someone takes it. */
@@ -41,7 +51,7 @@ interface Player extends Mover {
   id: number; aim: number; hp: number; alive: boolean; respawn: number;
   safe: number; immune: number; fireCd: number;
   weapon: WeaponType; weaponLeft: number;
-  shield: boolean; triple: number; bounce: number;
+  shield: boolean; triple: number; bounce: number; shock: number; vampire: number; berserk: number;
   score: number; deaths: number;
   queue: Input[]; budget: number; ack: number;
 }
@@ -76,6 +86,7 @@ const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
 };
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
+const power = (p: Player) => (p.berserk > 0 ? BERSERK_FACTOR : 1);
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** One match, with no networking. The room feeds it inputs and broadcasts its snapshots. */
@@ -118,6 +129,7 @@ export class Game {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
       safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, shield: false, triple: 0, bounce: 0,
+      shock: 0, vampire: 0, berserk: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
     this.players.set(id, p);
@@ -167,6 +179,7 @@ export class Game {
       players: [...this.players.values()].map((p) => ({
         id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: MAX_HP, alive: p.alive,
         safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce), speed: round(p.speed), doubleDash: round(p.doubleDash),
+        shock: round(p.shock), vampire: round(p.vampire), berserk: round(p.berserk),
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
         weapon: p.weapon, weaponLeft: round(p.weaponLeft),
       })),
@@ -195,8 +208,8 @@ export class Game {
     p.safe = Math.max(0, p.safe - DT);
     p.immune = Math.max(0, p.immune - DT);
     p.fireCd = Math.max(0, p.fireCd - DT);
-    p.triple = Math.max(0, p.triple - DT);
-    p.bounce = Math.max(0, p.bounce - DT);
+    // Speed and double dash run on inputs instead, in stepMover, so clients can predict them.
+    for (const b of ['triple', 'bounce', 'shock', 'vampire', 'berserk'] as const) p[b] = Math.max(0, p[b] - DT);
     p.weaponLeft = Math.max(0, p.weaponLeft - DT);
     if (p.weaponLeft === 0) p.weapon = 'pistol';
 
@@ -300,7 +313,7 @@ export class Game {
   }
 
   /** Returns false if the player could not be hurt. */
-  private hurtPlayer(p: Player, hit: Hit): boolean {
+  private hurtPlayer(p: Player, hit: Hit, chains = true): boolean {
     if (!p.alive || p.safe > 0 || p.immune > 0) return false;
     if (p.shield) {
       p.shield = false;
@@ -308,31 +321,63 @@ export class Game {
       this.events.push({ k: 'block', x: round(p.x), y: round(p.y) });
       return true;
     }
-    p.hp -= hit.damage;
+    const attacker = this.players.get(hit.by);
+    const damage = hit.damage * (p.berserk > 0 ? BERSERK_FACTOR : 1) * (attacker && attacker !== p ? power(attacker) : 1);
+    if (chains && attacker && attacker !== p) this.shock(attacker, p, hit.damage, hit.weapon);
+    p.hp -= damage;
     if (p.hp > 0) {
-      this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id, damage: hit.damage });
+      this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id, damage });
       return true;
     }
     p.hp = 0;
     p.alive = false;
     p.deaths++;
     p.respawn = RESPAWN_SECONDS;
-    p.triple = p.bounce = p.speed = p.doubleDash = p.weaponLeft = 0;
+    for (const b of TIMED) p[b] = 0;
+    p.weaponLeft = 0;
     p.weapon = 'pistol';
     if (this.mode === 'deathmatch') {
-      const killer = this.players.get(hit.by);
-      if (killer === p) p.score--;
-      else if (killer) {
-        killer.score++;
-        this.extendWeapon(killer, PLAYER_KILL_SECONDS);
+      if (attacker === p) p.score--;
+      else if (attacker) {
+        attacker.score++;
+        this.rewardKill(attacker, PLAYER_KILL_SECONDS);
       }
     }
     this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by: hit.by, bounced: hit.bounced, w: hit.weapon });
     return true;
   }
 
-  private extendWeapon(p: Player, seconds: number): void {
+  private rewardKill(p: Player, seconds: number): void {
     if (p.weapon !== 'pistol') p.weaponLeft = Math.min(WEAPON_SECONDS, p.weaponLeft + seconds);
+    if (p.vampire > 0 && p.alive && p.hp < MAX_HP) {
+      p.hp = Math.min(MAX_HP, p.hp + VAMPIRE_HEAL);
+      this.events.push({ k: 'heal', x: round(p.x), y: round(p.y) });
+    }
+  }
+
+  /** Chain lightning: from the enemy that was hit to the nearest one, and on from there. Walls block it. */
+  private shock(attacker: Player, first: Player | Enemy, hitDamage: number, weapon: WeaponType | null): void {
+    if (attacker.shock <= 0) return;
+    const struck = new Set<Player | Enemy>([first]);
+    const path: [number, number][] = [[Math.round(first.x), Math.round(first.y)]];
+    let from: Vec = { x: first.x, y: first.y };
+    for (let i = 0; i < SHOCK_JUMPS; i++) {
+      const reachable = (t: Player | Enemy) =>
+        !struck.has(t) && dist(from, t) < SHOCK_REACH && clearPath(from, t, 1, this.walls);
+      const targets: (Player | Enemy)[] = [
+        ...(this.mode === 'coop' ? [] : [...this.players.values()].filter((p) => p !== attacker && p.alive && reachable(p))),
+        ...this.enemies.filter((e) => e.spawn <= 0 && e.hp > 0 && reachable(e)),
+      ];
+      if (targets.length === 0) break;
+      const next = targets.reduce((a, b) => (dist(from, b) < dist(from, a) ? b : a));
+      struck.add(next);
+      from = { x: next.x, y: next.y };
+      path.push([Math.round(next.x), Math.round(next.y)]);
+      const damage = hitDamage * SHOCK_SHARE;
+      if ('type' in next) this.hurtEnemy(next, damage, attacker.id, next, false);
+      else this.hurtPlayer(next, { by: attacker.id, damage, bounced: false, weapon }, false);
+    }
+    if (path.length > 1) this.events.push({ k: 'zap', path });
   }
 
   // --- bullets ---
@@ -397,8 +442,11 @@ export class Game {
     this.hurtPlayer(p, { by: b.owner, damage: damage - before, bounced: b.bounced, weapon: b.owner === ROBOT ? null : b.weapon });
   }
 
-  private hurtEnemy(e: Enemy, damage: number, by: number, at: Vec): void {
+  private hurtEnemy(e: Enemy, baseDamage: number, by: number, at: Vec, chains = true): void {
     if (e.spawn > 0 || e.hp <= 0) return;
+    const attacker = this.players.get(by);
+    const damage = baseDamage * (attacker ? power(attacker) : 1);
+    if (chains && attacker) this.shock(attacker, e, baseDamage, null);
     e.hp -= damage;
     if (e.hp <= 0) this.killEnemy(e, by);
     else this.events.push({ k: 'hit', x: Math.round(at.x), y: Math.round(at.y), v: ROBOT, damage });
@@ -496,9 +544,9 @@ export class Game {
       if (!p) return true;
       if (u.type === 'health') p.hp = Math.min(MAX_HP, p.hp + HEAL);
       else if (u.type === 'shield') p.shield = true;
-      else if (u.type === 'triple' || u.type === 'bounce' || u.type === 'speed' || u.type === 'doubleDash') p[u.type] = POWER_SECONDS;
+      else if (u.type in BONUS_SECONDS) p[u.type as TimedBonus] = BONUS_SECONDS[u.type as TimedBonus];
       else {
-        p.weapon = u.type;
+        p.weapon = u.type as WeaponType;
         p.weaponLeft = WEAPON_SECONDS;
         p.fireCd = 0;
       }
@@ -573,7 +621,7 @@ export class Game {
     const killer = this.players.get(by);
     if (killer) {
       killer.score += e.type === 'boss' ? 10 : 1;
-      this.extendWeapon(killer, ROBOT_KILL_SECONDS);
+      this.rewardKill(killer, ROBOT_KILL_SECONDS);
     }
     this.events.push({ k: 'boom', x: Math.round(e.x), y: Math.round(e.y), type: e.type });
     if (e.type === 'splitter') this.ring(e, 8, 240, this.random() * Math.PI);

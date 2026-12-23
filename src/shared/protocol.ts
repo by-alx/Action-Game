@@ -4,7 +4,7 @@ import type { WeaponType } from './weapons.ts';
 export type Mode = 'deathmatch' | 'coop';
 export type Phase = 'lobby' | 'playing' | 'results';
 export type EnemyType = 'grunt' | 'gunner' | 'splitter' | 'boss';
-export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' | 'health';
+export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' | 'shock' | 'vampire' | 'berserk' | 'health';
 export type PickupType = PowerType | Exclude<WeaponType, 'pistol'>;
 
 export const MAX_PLAYERS = 8;
@@ -19,6 +19,9 @@ export type GameEvent =
   | { k: 'bounce'; x: number; y: number }
   | { k: 'hit'; x: number; y: number; v: number; damage: number }
   | { k: 'blast'; x: number; y: number }
+  /** Lightning from one point to the next. */
+  | { k: 'zap'; path: [number, number][] }
+  | { k: 'heal'; x: number; y: number }
   | { k: 'block'; x: number; y: number }
   | { k: 'dash'; x: number; y: number; by: number }
   | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean; w: WeaponType | null }
@@ -29,7 +32,8 @@ export type GameEvent =
 
 export interface PlayerSnap {
   id: number; x: number; y: number; aim: number; hp: number; maxHp: number; alive: boolean;
-  safe: boolean; shield: boolean; triple: number; bounce: number; speed: number; doubleDash: number; score: number; respawn: number;
+  safe: boolean; shield: boolean; triple: number; bounce: number; speed: number; doubleDash: number;
+  shock: number; vampire: number; berserk: number; score: number; respawn: number;
   weapon: WeaponType; weaponLeft: number;
 }
 /** [id, x, y, owner id, index in WEAPON_TYPES] */

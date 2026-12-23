@@ -47,6 +47,8 @@ export const sounds = {
   kill: () => tone('sawtooth', 320, 40, 0.4, 0.1),
   boom: () => tone('sawtooth', 170, 35, 0.3, 0.08),
   blast: () => { tone('sawtooth', 130, 28, 0.55, 0.14); tone('square', 75, 30, 0.4, 0.08); },
+  zap: () => tone('sawtooth', 1900, 300, 0.11, 0.035),
+  heal: () => tone('triangle', 330, 880, 0.22, 0.1),
   break: () => tone('square', 190, 55, 0.2, 0.07),
   power: () => { tone('triangle', 520, 780, 0.12, 0.1); setTimeout(() => tone('triangle', 780, 1170, 0.16, 0.1), 90); },
   wave: () => tone('triangle', 220, 440, 0.5, 0.1),

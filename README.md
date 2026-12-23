@@ -16,7 +16,20 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
 
-The bonuses are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle), speed, double dash and shield. All but the shield last 10 seconds. Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
+Crates can also hold a bonus. They last 10 seconds unless noted and can be combined:
+
+| Bonus | Effect |
+|---|---|
+| Triple shot | Three shots at once, for every gun but not the katana |
+| Bouncing shots | Three bounces, for the pistol, MP and sniper rifle |
+| Speed | 40% faster |
+| Double dash | A second dash with its own cooldown |
+| Chain lightning | Hits jump to up to three more enemies nearby for half the damage |
+| Vampire | Each kill gives 1 health back (15 seconds) |
+| Berserk | You deal and take 50% more damage |
+| Shield | Blocks the next hit, however long that takes |
+
+Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
