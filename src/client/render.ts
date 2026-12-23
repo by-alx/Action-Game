@@ -1,7 +1,7 @@
 import { ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, WALLS, type Rect } from '../shared/arena.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
-import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
+import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
@@ -143,7 +143,7 @@ export class Renderer {
   private aimLine(p: PlayerSnap, color: string, walls: Rect[]): void {
     if (p.weapon === 'katana' || p.weapon === 'flame') return;
     const { g } = this;
-    const { pierce, boostable } = WEAPONS[p.weapon];
+    const { pierce, bounces } = WEAPONS[p.weapon];
     const speed = 560;
     const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, pierce, inside: false };
     g.strokeStyle = color;
@@ -156,7 +156,7 @@ export class Renderer {
     for (let i = 0; i < 240 && after !== 0; i++) {
       const wall = stepBullet(b, walls);
       if (after > 0) after--;
-      else if (wall && !b.inside) { g.lineTo(b.x, b.y); after = boostable && p.bounce > 0 ? 16 : 0; }
+      else if (wall && !b.inside) { g.lineTo(b.x, b.y); after = bounces && p.bounce > 0 ? 16 : 0; }
     }
     g.lineTo(b.x, b.y);
     g.stroke();
@@ -181,7 +181,7 @@ export class Renderer {
     g.strokeStyle = mine ? '#fff' : '#100c16';
     g.stroke();
     if (p.shield) {
-      disc(g, p.x, p.y, PLAYER_R + 8);
+      disc(g, p.x, p.y, PLAYER_R + 11);
       g.strokeStyle = POWER_COLOR.shield;
       g.stroke();
     }
@@ -191,9 +191,11 @@ export class Renderer {
       g.fill();
     }
     g.globalAlpha = 1;
+    if (p.weapon !== 'pistol' && p.alive) this.weaponTimer(p, time);
     if (mine && dashCd > 0) {
+      g.lineWidth = 3;
       g.beginPath();
-      g.arc(p.x, p.y, PLAYER_R + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - dashCd / DASH_COOLDOWN));
+      g.arc(p.x, p.y, PLAYER_R + 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - dashCd / DASH_COOLDOWN));
       g.strokeStyle = 'rgba(255,255,255,.4)';
       g.stroke();
     }
@@ -202,15 +204,15 @@ export class Renderer {
     g.lineWidth = 4;
     g.strokeStyle = '#100c16';
     g.fillStyle = '#f4eefb';
-    g.strokeText(name, p.x, p.y - 40);
-    g.fillText(name, p.x, p.y - 40);
+    g.strokeText(name, p.x, p.y - 46);
+    g.fillText(name, p.x, p.y - 46);
     const pip = 11;
     for (let i = 0; i < p.maxHp; i++) {
       const x = p.x - (p.maxHp * pip) / 2 + i * pip + 1;
       g.fillStyle = '#4a3d63';
-      g.fillRect(x, p.y - 33, pip - 2, 5);
+      g.fillRect(x, p.y - 39, pip - 2, 5);
       g.fillStyle = color;
-      g.fillRect(x, p.y - 33, (pip - 2) * Math.max(0, Math.min(1, p.hp - i)), 5);
+      g.fillRect(x, p.y - 39, (pip - 2) * Math.max(0, Math.min(1, p.hp - i)), 5);
     }
   }
 
@@ -310,6 +312,22 @@ export class Renderer {
     disc(g, x, y, r * (0.75 - age * 0.35));
     g.fill();
     g.globalAlpha = 1;
+  }
+
+  /** Ring that empties as the weapon runs out; red and blinking for the last three seconds. */
+  private weaponTimer(p: PlayerSnap, time: number): void {
+    const { g } = this;
+    const r = PLAYER_R + 6;
+    const low = p.weaponLeft < 3;
+    g.lineWidth = 5;
+    g.strokeStyle = '#4a3d63';
+    disc(g, p.x, p.y, r);
+    g.stroke();
+    if (low && Math.floor(time / 150) % 2) return;
+    g.beginPath();
+    g.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, p.weaponLeft / WEAPON_SECONDS));
+    g.strokeStyle = low ? ROBOT_COLOR : WEAPON_COLOR;
+    g.stroke();
   }
 
   private swing(p: PlayerSnap, color: string): void {

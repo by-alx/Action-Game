@@ -214,7 +214,7 @@ test('health still appears when nobody collects power-ups', () => {
   place(game, 1, 100, 100);
   run(game, 60);
   assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
-  assert.equal(game.powers.length, 7);
+  assert.equal(game.powers.length, 6, 'and there is a limit overall');
 });
 
 test('clearing a wave removes every bullet at once, even from the last robot exploding', () => {
@@ -251,7 +251,7 @@ test('every hit from steady fire counts, but a triple shot hurts once', () => {
   assert.equal(burst.players.get(2)!.hp, 4);
 });
 
-const arm = (game: Game, id: number, weapon: WeaponType) => Object.assign(game.players.get(id)!, { weapon, weaponLeft: 20 });
+const arm = (game: Game, id: number, weapon: WeaponType) => Object.assign(game.players.get(id)!, { weapon, weaponLeft: 12 });
 /** Hold the trigger and count the seconds until player 2 dies. */
 function secondsToKill(weapon: WeaponType, gap: number): number {
   const game = started('deathmatch', [1, 2]);
@@ -266,14 +266,14 @@ function secondsToKill(weapon: WeaponType, gap: number): number {
   return Infinity;
 }
 
-test('a picked-up weapon lasts 20 seconds, then the pistol returns', () => {
+test('a picked-up weapon lasts 12 seconds, then the pistol returns', () => {
   const game = started('deathmatch', [1]);
   const p = place(game, 1, 800, 260);
   game.powers = [{ id: 99, type: 'sniper', x: 800, y: 260 }];
   game.step();
   assert.equal(p.weapon, 'sniper');
   place(game, 1, 100, 100);
-  run(game, 19.8);
+  run(game, 11.8);
   assert.equal(p.weapon, 'sniper');
   run(game, 0.4);
   assert.equal(p.weapon, 'pistol');
@@ -348,4 +348,30 @@ test('a katana spares teammates in co-op and cuts robots', () => {
   game.step();
   assert.equal(game.players.get(2)!.hp, 5);
   assert.equal(game.players.get(1)!.score, 1);
+});
+
+test('kills with a weapon add time, but never beyond the maximum', () => {
+  for (const [left, expected] of [[4, 9], [11, 12]]) {
+    const game = started('deathmatch', [1, 2]);
+    place(game, 1, 300, 100);
+    place(game, 2, 350, 100).hp = 1;
+    arm(game, 1, 'katana').weaponLeft = left;
+    game.input(1, idle(1, { fire: true }));
+    game.step();
+    assert.ok(Math.abs(game.players.get(1)!.weaponLeft - expected) < 0.05);
+  }
+});
+
+test('triple shot works with rockets and flames, without multiplying damage to a player', () => {
+  for (const weapon of ['rocket', 'flame'] as const) {
+    const game = started('deathmatch', [1, 2]);
+    place(game, 1, 300, 100);
+    place(game, 2, 420, 100);
+    arm(game, 1, weapon).triple = 5;
+    game.input(1, idle(1, { fire: true }));
+    game.step();
+    assert.equal(game.bullets.length, 3, weapon);
+    run(game, 1.5);
+    assert.equal(game.players.get(2)!.hp, 5 - (weapon === 'rocket' ? 3 : 0.25), weapon);
+  }
 });

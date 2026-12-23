@@ -16,6 +16,9 @@ const quad = (x: number, y: number, w: number, h: number): Rect[] => [
   cells(x, ROWS - y - h, w, h), cells(COLS - x - w, ROWS - y - h, w, h),
 ];
 
+const mirrored = (x: number, y: number): Vec[] =>
+  [{ x, y }, { x: ARENA_W - x, y }, { x, y: ARENA_H - y }, { x: ARENA_W - x, y: ARENA_H - y }];
+
 /** The outer walls, which nothing gets through. */
 export const BORDER: Rect[] = [
   cells(0, 0, COLS, 1), cells(0, ROWS - 1, COLS, 1),
@@ -45,8 +48,10 @@ export const SPAWNS: Vec[] = [
   { x: 800, y: 100 }, { x: 800, y: 780 }, { x: 100, y: 440 }, { x: 1500, y: 440 },
 ];
 
+/** Far more spots than there are pickups at any time, so you can't just camp one. */
 export const PICKUP_SPOTS: Vec[] = [
   { x: 800, y: 260 }, { x: 800, y: 620 }, { x: 400, y: 440 }, { x: 1200, y: 440 },
   { x: 390, y: 290 }, { x: 1210, y: 290 }, { x: 390, y: 590 }, { x: 1210, y: 590 },
   { x: 300, y: 440 }, { x: 1300, y: 440 }, { x: 620, y: 440 }, { x: 980, y: 440 },
+  ...mirrored(240, 240), ...mirrored(560, 130), ...mirrored(600, 320),
 ];
