@@ -12,6 +12,8 @@ export interface Weapon {
   spread: number;
   /** Walls a shot passes through before one stops it. */
   pierce: number;
+  /** Enemies a shot passes through, hurting each, before one stops it. */
+  pierceEnemies: number;
   /** Whether the bouncing shots power-up applies. */
   bounces: boolean;
   /** Angle between the shots of a triple shot, in radians. */
@@ -19,12 +21,12 @@ export interface Weapon {
 }
 
 export const WEAPONS: Record<WeaponType, Weapon> = {
-  pistol: { label: 'Pistol', cooldown: 0.45, damage: 1, speed: 560, life: 6, spread: 0, pierce: 0, bounces: true, fan: 0.16 },
-  mp: { label: 'MP', cooldown: 0.11, damage: 0.5, speed: 620, life: 6, spread: 0.08, pierce: 0, bounces: true, fan: 0.16 },
-  sniper: { label: 'Sniper rifle', cooldown: 1.1, damage: 3, speed: 1500, life: 3, spread: 0, pierce: 1, bounces: true, fan: 0.16 },
-  rocket: { label: 'Rocket launcher', cooldown: 1.2, damage: 3, speed: 420, life: 6, spread: 0, pierce: 0, bounces: false, fan: 0.2 },
-  flame: { label: 'Flamethrower', cooldown: 0.05, damage: 0.25, speed: 400, life: 0.45, spread: 0.2, pierce: 0, bounces: false, fan: 0.35 },
-  katana: { label: 'Katana', cooldown: 0.4, damage: 2, speed: 0, life: 0, spread: 0, pierce: 0, bounces: false, fan: 0 },
+  pistol: { label: 'Pistol', cooldown: 0.45, damage: 1, speed: 560, life: 6, spread: 0, pierce: 0, pierceEnemies: 0, bounces: true, fan: 0.16 },
+  mp: { label: 'MP', cooldown: 0.11, damage: 0.5, speed: 620, life: 6, spread: 0.08, pierce: 0, pierceEnemies: 0, bounces: true, fan: 0.16 },
+  sniper: { label: 'Sniper rifle', cooldown: 1.1, damage: 3, speed: 1500, life: 3, spread: 0, pierce: 1, pierceEnemies: 1, bounces: true, fan: 0.16 },
+  rocket: { label: 'Rocket launcher', cooldown: 1.2, damage: 3, speed: 420, life: 6, spread: 0, pierce: 0, pierceEnemies: 0, bounces: false, fan: 0.2 },
+  flame: { label: 'Flamethrower', cooldown: 0.05, damage: 0.25, speed: 400, life: 0.45, spread: 0.2, pierce: 0, pierceEnemies: 0, bounces: false, fan: 0.35 },
+  katana: { label: 'Katana', cooldown: 0.4, damage: 2, speed: 0, life: 0, spread: 0, pierce: 0, pierceEnemies: 0, bounces: false, fan: 0 },
 };
 
 /** Also gives each weapon its number on the wire. */

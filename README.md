@@ -11,7 +11,7 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 |---|---|
 | Pistol | 1 damage, no time limit |
 | MP | Fires four times as fast, 0.5 damage a hit |
-| Sniper rifle | 3 damage, passes through one wall |
+| Sniper rifle | 3 damage, passes through one wall and one enemy |
 | Rocket launcher | 1 to 3 splash damage to everyone nearby, including you and teammates |
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |

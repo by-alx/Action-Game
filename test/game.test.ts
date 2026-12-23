@@ -526,3 +526,36 @@ test('berserk raises damage dealt and taken by half', () => {
     assert.equal(game.players.get(2)!.hp, expected);
   }
 });
+
+test('a sniper shot also hits the enemy behind the first, but not a third', () => {
+  const game = started('deathmatch', [1, 2, 3, 4]);
+  arm(game, 1, 'sniper');
+  [100, 200, 300, 400].forEach((x, i) => place(game, i + 1, x, 60));
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.5);
+  assert.deepEqual([2, 3, 4].map((id) => game.players.get(id)!.hp), [2, 2, 5]);
+
+  const coop = started('coop', [1]);
+  arm(coop, 1, 'sniper');
+  place(coop, 1, 100, 60);
+  // The boss survives, so this also checks that one shot hurts it only once.
+  coop.spawnEnemy('boss', { x: 250, y: 90 });
+  coop.spawnEnemy('splitter', { x: 400, y: 60 });
+  for (const e of coop.enemies) e.spawn = 0;
+  const [boss, splitter] = coop.enemies;
+  coop.input(1, idle(1, { fire: true }));
+  run(coop, 0.3);
+  assert.equal(boss.hp, boss.maxHp - 3);
+  assert.equal(splitter.hp, 0);
+});
+
+test('a sniper shot can go through an enemy and a wall', () => {
+  const game = started('deathmatch', [1, 2, 3]);
+  arm(game, 1, 'sniper');
+  place(game, 1, 480, 140);
+  place(game, 2, 580, 140);
+  place(game, 3, 760, 140); // behind the post at 640-680
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.5);
+  assert.deepEqual([2, 3].map((id) => game.players.get(id)!.hp), [2, 2]);
+});

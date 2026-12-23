@@ -62,6 +62,8 @@ interface Bullet extends Flight {
   weapon: WeaponType;
   /** Damage this trigger pull has dealt to each player. Shared by a triple shot, which only counts its best hit. */
   dealt: Dealt;
+  /** How many more enemies it can go through, and those it already has. */
+  pierceEnemies: number; passed: Set<Player | Enemy>;
 }
 
 type Dealt = Map<number, number>;
@@ -250,10 +252,11 @@ export class Game {
   private shoot(
     from: Vec, angle: number, speed: number, owner: number, bounces: number, weapon: WeaponType, dealt: Dealt,
   ): void {
-    const { damage, life, pierce } = WEAPONS[weapon];
+    const { damage, life, pierce, pierceEnemies } = WEAPONS[weapon];
     this.bullets.push({
       id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, weapon, dealt,
+      pierceEnemies, passed: new Set(),
     });
   }
 
@@ -414,25 +417,32 @@ export class Game {
     return false;
   }
 
-  /** Whether it struck someone. Players' shots never hit themselves or co-op teammates. */
+  /** Whether someone stopped it. Players' shots never hit themselves or co-op teammates. */
   private bulletHits(b: Bullet): boolean {
     const fromPlayer = b.owner !== ROBOT;
     const r = b.weapon === 'flame' ? FLAME_R : BULLET_R;
     const splash = b.weapon === 'rocket'; // the explosion does the damage instead
     for (const p of this.players.values()) {
-      if (!p.alive || p.safe > 0 || dist(b, p) > PLAYER_R + r) continue;
+      if (!p.alive || p.safe > 0 || b.passed.has(p) || dist(b, p) > PLAYER_R + r) continue;
       if (fromPlayer && (p.id === b.owner || this.mode === 'coop')) continue;
       if (!splash) this.bulletHurts(b, p, b.damage);
-      return true;
+      if (!this.passes(b, p)) return true;
     }
     if (!fromPlayer && !b.bounced) return false; // robots do get hit by each other's ricochets
     for (const e of this.enemies) {
-      if (e.spawn > 0 || e.hp <= 0 || dist(b, e) > e.r + r) continue;
+      if (e.spawn > 0 || e.hp <= 0 || b.passed.has(e) || dist(b, e) > e.r + r) continue;
       if (!fromPlayer && e.type === 'boss') continue; // or it would slowly defeat itself
       if (!splash) this.hurtEnemy(e, b.damage, b.owner, b);
-      return true;
+      if (!this.passes(b, e)) return true;
     }
     return false;
+  }
+
+  private passes(b: Bullet, target: Player | Enemy): boolean {
+    if (b.pierceEnemies <= 0) return false;
+    b.pierceEnemies--;
+    b.passed.add(target);
+    return true;
   }
 
   private bulletHurts(b: Bullet, p: Player, damage: number): void {
