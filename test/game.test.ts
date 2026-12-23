@@ -49,25 +49,23 @@ test('five hits kill a player, who then respawns', () => {
   assert.equal(game.players.get(2)!.alive, true, 'respawns');
 });
 
-test('your own shot hurts you once it has bounced', () => {
+test('your own bounced shot never hurts you', () => {
   const game = started('deathmatch', [1]);
-  place(game, 1, 300, 100);
-  Object.assign(game.players.get(1)!, { hp: 1, bounce: 5 });
+  place(game, 1, 300, 100).bounce = 5;
   game.input(1, idle(1, { fire: true, aim: Math.PI }));
-  run(game, 1);
-  assert.equal(game.players.get(1)!.deaths, 1);
-  assert.equal(game.players.get(1)!.score, -1);
+  run(game, 3);
+  assert.equal(game.players.get(1)!.hp, 5);
 });
 
-test('co-op shots pass through teammates until they bounce', () => {
-  const game = started('coop', [1, 2]);
-  place(game, 1, 300, 100).bounce = 5;
-  place(game, 2, 200, 100);
-  game.input(1, idle(1, { fire: true, aim: Math.PI }));
-  run(game, 0.2);
-  assert.equal(game.players.get(2)!.hp, 5);
-  run(game, 0.6);
-  assert.equal(game.players.get(2)!.hp, 4);
+test('bounced shots pass through co-op teammates but still hit deathmatch rivals', () => {
+  for (const [mode, hp] of [['coop', 5], ['deathmatch', 4]] as const) {
+    const game = started(mode, [1, 2]);
+    place(game, 1, 200, 100).bounce = 5;
+    place(game, 2, 400, 100);
+    game.input(1, idle(1, { fire: true, aim: Math.PI }));
+    run(game, 1);
+    assert.equal(game.players.get(2)!.hp, hp, mode);
+  }
 });
 
 test('a shield absorbs one hit', () => {
@@ -374,4 +372,22 @@ test('triple shot works with rockets and flames, without multiplying damage to a
     run(game, 1.5);
     assert.equal(game.players.get(2)!.hp, 5 - (weapon === 'rocket' ? 3 : 0.25), weapon);
   }
+});
+
+test('shooting out part of a big wall opens a route, which closes again', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 380, 120); // above the breakable part of the top left wall
+  place(game, 2, 1500, 800);
+  const blocked = () => wallAt(400, 220, PLAYER_R, game.walls) !== null;
+  let seq = 0;
+  const fire = () => { for (let i = 0; i < 150; i++) { game.input(1, idle(++seq, { fire: true, aim: Math.PI / 2 })); game.step(); } };
+  assert.ok(blocked());
+  fire();
+  assert.ok(blocked(), 'half of it still stands');
+  place(game, 1, 420, 120);
+  fire();
+  assert.equal(wallAt(400, 220, PLAYER_R, game.walls), null, 'two cells are open');
+  place(game, 1, 100, 100);
+  run(game, 21);
+  assert.ok(blocked());
 });

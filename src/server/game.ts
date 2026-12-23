@@ -1,5 +1,5 @@
 import {
-  ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, PICKUP_SPOTS, SPAWNS, solidWalls, type Rect, type Vec,
+  ARENA_H, ARENA_W, CELL, CRATES, PICKUP_SPOTS, SPAWNS, crateMaxHp, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
   BULLET_R, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
@@ -81,7 +81,7 @@ export class Game {
   bullets: Bullet[] = [];
   enemies: Enemy[] = [];
   powers: Power[] = [];
-  readonly crates = CRATES.map(() => ({ hp: CRATE_HP, rebuild: 0 }));
+  readonly crates = CRATES.map((_, i) => ({ hp: crateMaxHp(i), rebuild: 0 }));
   walls: Rect[] = [];
   time = 0;
   countdown = COUNTDOWN;
@@ -165,7 +165,7 @@ export class Game {
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
         weapon: p.weapon, weaponLeft: round(p.weaponLeft),
       })),
-      bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, b.bounced ? 1 : 0, WEAPON_TYPES.indexOf(b.weapon)]),
+      bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, WEAPON_TYPES.indexOf(b.weapon)]),
       enemies: this.enemies.map((e) =>
         [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
       powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
@@ -365,19 +365,18 @@ export class Game {
     return false;
   }
 
-  /** Whether it struck someone. Once bounced it hurts anyone, including whoever fired it. */
+  /** Whether it struck someone. Players' shots never hit themselves or co-op teammates. */
   private bulletHits(b: Bullet): boolean {
     const fromPlayer = b.owner !== ROBOT;
     const r = b.weapon === 'flame' ? FLAME_R : BULLET_R;
     const splash = b.weapon === 'rocket'; // the explosion does the damage instead
     for (const p of this.players.values()) {
       if (!p.alive || p.safe > 0 || dist(b, p) > PLAYER_R + r) continue;
-      const friendly = fromPlayer && (p.id === b.owner || this.mode === 'coop');
-      if (friendly && !b.bounced) continue;
+      if (fromPlayer && (p.id === b.owner || this.mode === 'coop')) continue;
       if (!splash) this.bulletHurts(b, p, b.damage);
       return true;
     }
-    if (!fromPlayer && !b.bounced) return false;
+    if (!fromPlayer && !b.bounced) return false; // robots do get hit by each other's ricochets
     for (const e of this.enemies) {
       if (e.spawn > 0 || e.hp <= 0 || dist(b, e) > e.r + r) continue;
       if (!fromPlayer && e.type === 'boss') continue; // or it would slowly defeat itself
@@ -431,7 +430,7 @@ export class Game {
         || [...this.players.values()].some((p) => p.alive && occupied(p, PLAYER_R + 6))
         || this.enemies.some((e) => e.type !== 'boss' && occupied(e, e.r + 6))
         || this.bullets.some((b) => occupied(b, BULLET_R))) return;
-      crate.hp = CRATE_HP;
+      crate.hp = crateMaxHp(i);
       this.updateWalls();
     });
   }

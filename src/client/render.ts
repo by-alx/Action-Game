@@ -1,4 +1,4 @@
-import { ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, WALLS, type Rect } from '../shared/arena.ts';
+import { ARENA_H, ARENA_W, CELL, CRATES, WALLS, crateMaxHp, isSegment, type Rect } from '../shared/arena.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
@@ -89,7 +89,7 @@ export class Renderer {
       this.ox * dpr + (Math.random() - 0.5) * wobble * s, this.oy * dpr + (Math.random() - 0.5) * wobble * s);
 
     this.arena();
-    CRATES.forEach((c, i) => this.crate(c, world ? world.crates[i] : CRATE_HP));
+    CRATES.forEach((c, i) => this.crate(c, (world ? world.crates[i] : crateMaxHp(i)) / crateMaxHp(i), isSegment(i)));
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
       for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
@@ -119,23 +119,39 @@ export class Renderer {
     for (const w of WALLS) g.fillRect(w.x, w.y, w.w, w.h);
   }
 
-  /** A breakable wall; cracks show how much it has taken. */
-  private crate(c: Rect, hp: number): void {
-    if (hp <= 0) return;
+  /** A breakable box or brick wall segment; cracks show how much it has taken. */
+  private crate(c: Rect, health: number, segment: boolean): void {
+    if (health <= 0) return;
     const { g } = this;
     const { x, y, w, h } = c;
-    g.fillStyle = '#6b4526';
-    g.fillRect(x + 2, y + 2, w - 4, h - 4);
-    g.strokeStyle = CRATE_COLOR;
     g.lineWidth = 3;
-    g.strokeRect(x + 3, y + 3, w - 6, h - 6);
-    g.beginPath();
-    if (hp > CRATE_HP - 1) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
-    g.stroke();
+    if (segment) {
+      g.fillStyle = '#6a5a8c';
+      g.fillRect(x, y, w, h);
+      g.strokeStyle = '#3a2f4f';
+      g.beginPath();
+      for (const row of [0, 1, 2, 3]) {
+        const top = y + row * 10;
+        g.moveTo(x, top + 10); g.lineTo(x + w, top + 10);
+        for (const seam of row % 2 ? [10, 30] : [20]) { g.moveTo(x + seam, top); g.lineTo(x + seam, top + 10); }
+      }
+      g.stroke();
+      g.strokeStyle = '#a08cc4';
+      g.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    } else {
+      g.fillStyle = '#6b4526';
+      g.fillRect(x + 2, y + 2, w - 4, h - 4);
+      g.strokeStyle = CRATE_COLOR;
+      g.strokeRect(x + 3, y + 3, w - 6, h - 6);
+      g.beginPath();
+      if (health > 0.8) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
+      g.stroke();
+    }
     g.beginPath();
     g.strokeStyle = '#1b1525';
-    if (hp <= CRATE_HP - 1) { g.moveTo(x + 8, y); g.lineTo(x + 17, y + 14); g.lineTo(x + 11, y + 24); g.lineTo(x + 20, y + h); }
-    if (hp <= 1) { g.moveTo(x + w, y + 9); g.lineTo(x + 26, y + 16); g.lineTo(x + 31, y + 26); g.lineTo(x + 11, y + 24); }
+    g.lineWidth = 4;
+    if (health <= 0.8) { g.moveTo(x + 8, y); g.lineTo(x + 17, y + 14); g.lineTo(x + 11, y + 24); g.lineTo(x + 20, y + h); }
+    if (health <= 0.4) { g.moveTo(x + w, y + 9); g.lineTo(x + 26, y + 16); g.lineTo(x + 31, y + 26); g.lineTo(x + 11, y + 24); }
     g.stroke();
   }
 
@@ -258,7 +274,7 @@ export class Renderer {
     const { g } = this;
     const live = new Map<number, { x: number; y: number }[]>();
     g.lineCap = 'butt';
-    for (const [id, x, y, owner, bounced, kind] of world.bullets) {
+    for (const [id, x, y, owner, kind] of world.bullets) {
       const trail = this.trails.get(id) ?? [];
       trail.push({ x, y });
       if (trail.length > 9) trail.shift();
@@ -291,7 +307,7 @@ export class Renderer {
         continue;
       }
       disc(g, x, y, size + 1);
-      g.fillStyle = bounced ? '#fff' : color; // white core: this one can hit anybody
+      g.fillStyle = color;
       g.fill();
       g.lineWidth = 2.5;
       g.stroke();

@@ -32,8 +32,8 @@ export interface PlayerSnap {
   safe: boolean; shield: boolean; triple: number; bounce: number; score: number; respawn: number;
   weapon: WeaponType; weaponLeft: number;
 }
-/** [id, x, y, owner id, 1 once it has bounced, index in WEAPON_TYPES] */
-export type BulletSnap = [number, number, number, number, 0 | 1, number];
+/** [id, x, y, owner id, index in WEAPON_TYPES] */
+export type BulletSnap = [number, number, number, number, number];
 /** [id, type, x, y, health 0..1, 1 while still materialising] */
 export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1];
 /** [id, type, x, y] */

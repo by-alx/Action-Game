@@ -93,7 +93,7 @@ function onEvent(e: GameEvent): void {
     waveShownUntil = performance.now() + 1800;
   } else if (e.k === 'kill') {
     const victim = nameOf(e.v);
-    if (e.by === e.v) feed(e.w === 'rocket' ? `${victim} blew themselves up` : `${victim} hit themselves`);
+    if (e.by === e.v) feed(`${victim} blew themselves up`);
     else feed(`${nameOf(e.by)} got ${victim}${e.w && e.w !== 'pistol' ? ` (${WEAPONS[e.w].label})` : ''}${e.bounced ? ' off the wall' : ''}`);
   } else if (e.k === 'power') feed(`${nameOf(e.by)} picked up ${PICKUP_LABEL[e.type]}`);
 }

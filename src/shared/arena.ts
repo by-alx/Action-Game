@@ -27,17 +27,26 @@ export const BORDER: Rect[] = [
 /** All walls sit on the cell grid; enemy pathfinding relies on that. */
 export const WALLS: Rect[] = [
   ...BORDER,
-  cells(18, 10, 4, 2),
+  cells(18, 10, 1, 2), cells(21, 10, 1, 2),
   cells(13, 10, 1, 2), cells(26, 10, 1, 2),
-  ...quad(7, 5, 5, 1), ...quad(7, 6, 1, 3), ...quad(16, 3, 1, 3),
+  ...quad(7, 5, 2, 1), ...quad(11, 5, 1, 1), ...quad(7, 6, 1, 1), ...quad(16, 3, 1, 1),
 ];
 
-/** Breakable blocks, one cell each. They only narrow routes: the arena stays connected with all of them up. */
-export const CRATES: Rect[] = [
+const BOXES: Rect[] = [
   ...quad(12, 5, 1, 1), ...quad(13, 5, 1, 1), ...quad(7, 9, 1, 1), ...quad(19, 5, 1, 1),
   ...quad(3, 8, 1, 1), ...quad(4, 8, 1, 1), ...quad(17, 10, 1, 1),
 ];
-export const CRATE_HP = 3;
+
+/** Parts of the big walls that can be shot out, which opens new routes. */
+const SEGMENTS: Rect[] = [
+  ...quad(9, 5, 1, 1), ...quad(10, 5, 1, 1), ...quad(7, 7, 1, 1), ...quad(7, 8, 1, 1),
+  ...quad(16, 4, 1, 1), ...quad(16, 5, 1, 1), ...quad(19, 10, 1, 1),
+];
+
+/** Everything breakable, one cell each. The arena stays connected even with all of it standing. */
+export const CRATES: Rect[] = [...BOXES, ...SEGMENTS];
+export const isSegment = (index: number) => index >= BOXES.length;
+export const crateMaxHp = (index: number) => (isSegment(index) ? 5 : 3);
 
 /** Everything solid right now, given the health of each crate. */
 export const solidWalls = (crateHp: number[]): Rect[] => [...WALLS, ...CRATES.filter((_, i) => crateHp[i] > 0)];

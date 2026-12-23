@@ -44,7 +44,7 @@ export class Interpolator {
       }),
       bullets: b.bullets.flatMap((x) => {
         const q = bullets.get(x[0]);
-        return q ? [[x[0], lerp(q[1], x[1], k), lerp(q[2], x[2], k), x[3], x[4], x[5]]] : [];
+        return q ? [[x[0], lerp(q[1], x[1], k), lerp(q[2], x[2], k), x[3], x[4]]] : [];
       }),
       enemies: b.enemies.map((x) => {
         const q = enemies.get(x[0]);

@@ -16,7 +16,7 @@ Everyone starts with a pistol. Weapons found in the arena last 12 seconds, shown
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
 
-Other pickups are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle), shield and health. A bounced shot can hit anyone, including whoever fired it. Brown crates can be destroyed and grow back after 20 seconds.
+Other pickups are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle), shield and health. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brown crates (3 health) and the brick parts of the big walls (5 health) can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
