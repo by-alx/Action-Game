@@ -4,6 +4,7 @@ export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const PLAYER_R = 18;
 export const PLAYER_SPEED = 275;
+export const SPEED_BOOST = 1.4;
 export const DASH_SPEED = 900;
 export const DASH_TIME = 0.16;
 export const DASH_COOLDOWN = 1.4;
@@ -13,6 +14,8 @@ export const BULLET_R = 5;
 export interface Mover {
   x: number; y: number; vx: number; vy: number;
   dashT: number; dashCd: number; dashX: number; dashY: number;
+  /** Seconds left of the speed and double dash bonuses, and the cooldown of the extra dash. */
+  speed: number; doubleDash: number; dash2Cd: number;
 }
 
 export interface Input {
@@ -20,7 +23,7 @@ export interface Input {
 }
 
 export function newMover(at: Vec): Mover {
-  return { x: at.x, y: at.y, vx: 0, vy: 0, dashT: 0, dashCd: 0, dashX: 0, dashY: 0 };
+  return { x: at.x, y: at.y, vx: 0, vy: 0, dashT: 0, dashCd: 0, dashX: 0, dashY: 0, speed: 0, doubleDash: 0, dash2Cd: 0 };
 }
 
 export function wallAt(x: number, y: number, r: number, walls: Rect[]): Rect | null {
@@ -56,6 +59,9 @@ export function resolveWalls(p: Vec, r: number, walls: Rect[]): void {
   }
 }
 
+/** Seconds until the player can dash again. */
+export const nextDash = (p: Mover): number => (p.doubleDash > 0 ? Math.min(p.dashCd, p.dash2Cd) : p.dashCd);
+
 /** Advance one tick. Returns true if a dash started. */
 export function stepMover(p: Mover, input: Input, walls: Rect[]): boolean {
   let { mx, my } = input;
@@ -63,11 +69,15 @@ export function stepMover(p: Mover, input: Input, walls: Rect[]): boolean {
   if (len > 1) { mx /= len; my /= len; }
 
   p.dashCd = Math.max(0, p.dashCd - DT);
-  let started = false;
-  if (input.dash && p.dashCd === 0) {
-    started = true;
-    p.dashT = DASH_TIME;
-    p.dashCd = DASH_COOLDOWN;
+  p.dash2Cd = Math.max(0, p.dash2Cd - DT);
+  p.speed = Math.max(0, p.speed - DT);
+  p.doubleDash = Math.max(0, p.doubleDash - DT);
+  const started = input.dash && nextDash(p) === 0;
+  if (started) {
+    // A second dash during the first one adds to it, so a quick double tap wastes nothing.
+    p.dashT += DASH_TIME;
+    if (p.dashCd === 0) p.dashCd = DASH_COOLDOWN;
+    else p.dash2Cd = DASH_COOLDOWN;
     p.dashX = len > 0.1 ? mx / Math.hypot(mx, my) : Math.cos(input.aim);
     p.dashY = len > 0.1 ? my / Math.hypot(mx, my) : Math.sin(input.aim);
   }
@@ -77,8 +87,9 @@ export function stepMover(p: Mover, input: Input, walls: Rect[]): boolean {
     p.vy = p.dashY * DASH_SPEED;
   } else {
     const k = Math.min(1, 16 * DT);
-    p.vx += (mx * PLAYER_SPEED - p.vx) * k;
-    p.vy += (my * PLAYER_SPEED - p.vy) * k;
+    const speed = PLAYER_SPEED * (p.speed > 0 ? SPEED_BOOST : 1);
+    p.vx += (mx * speed - p.vx) * k;
+    p.vy += (my * speed - p.vy) * k;
   }
   p.x += p.vx * DT;
   p.y += p.vy * DT;

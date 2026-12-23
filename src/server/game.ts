@@ -2,7 +2,7 @@ import {
   ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
-  BULLET_R, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
+  BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
@@ -21,6 +21,7 @@ const TOUCH_IMMUNITY = 0.8;
 const SHIELD_IMMUNITY = 0.5;
 const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
+const BONUSES: PowerType[] = ['triple', 'shield', 'bounce', 'speed', 'doubleDash'];
 const MAX_HP = 5;
 const BOUNCES_BOOSTED = 3;
 /** At most six pickups are around, in crates or lying open: these, plus one health. */
@@ -165,7 +166,7 @@ export class Game {
       time: round(this.time * 1000), countdown: round(this.countdown), left: Math.max(0, round(this.left)), wave: this.wave,
       players: [...this.players.values()].map((p) => ({
         id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: MAX_HP, alive: p.alive,
-        safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce),
+        safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce), speed: round(p.speed), doubleDash: round(p.doubleDash),
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
         weapon: p.weapon, weaponLeft: round(p.weaponLeft),
       })),
@@ -183,8 +184,8 @@ export class Game {
   moverOf(id: number): { ack: number; me: Mover | null } {
     const p = this.players.get(id);
     if (!p) return { ack: 0, me: null };
-    const { x, y, vx, vy, dashT, dashCd, dashX, dashY } = p;
-    return { ack: p.ack, me: p.alive ? { x, y, vx, vy, dashT, dashCd, dashX, dashY } : null };
+    const { x, y, vx, vy, dashT, dashCd, dashX, dashY, speed, doubleDash, dash2Cd } = p;
+    return { ack: p.ack, me: p.alive ? { x, y, vx, vy, dashT, dashCd, dashX, dashY, speed, doubleDash, dash2Cd } : null };
   }
 
   // --- players ---
@@ -212,7 +213,7 @@ export class Game {
       if (!p.alive) continue;
       p.aim = input.aim;
       if (stepMover(p, input, this.walls)) {
-        p.safe = Math.max(p.safe, DASH_TIME);
+        p.safe = Math.max(p.safe, p.dashT + DT);
         this.events.push({ k: 'dash', x: round(p.x), y: round(p.y), by: p.id });
       }
       if (input.fire && p.fireCd === 0 && this.countdown === 0) this.fire(p);
@@ -316,7 +317,7 @@ export class Game {
     p.alive = false;
     p.deaths++;
     p.respawn = RESPAWN_SECONDS;
-    p.triple = p.bounce = p.weaponLeft = 0;
+    p.triple = p.bounce = p.speed = p.doubleDash = p.weaponLeft = 0;
     p.weapon = 'pistol';
     if (this.mode === 'deathmatch') {
       const killer = this.players.get(hit.by);
@@ -473,7 +474,9 @@ export class Game {
     this.powerTimer -= DT;
     if (this.powerTimer <= 0) {
       this.powerTimer = 7;
-      if (around.length - health - weapons < MAX_POWERS) this.addCrate(this.pick<PowerType>(['triple', 'shield', 'bounce']));
+      if (around.length - health - weapons < MAX_POWERS) {
+        this.addCrate(this.pick(BONUSES.filter((t) => !around.includes(t))));
+      }
     }
     if (health === 0) this.healthTimer -= DT;
     if (this.healthTimer <= 0) {
@@ -493,7 +496,7 @@ export class Game {
       if (!p) return true;
       if (u.type === 'health') p.hp = Math.min(MAX_HP, p.hp + HEAL);
       else if (u.type === 'shield') p.shield = true;
-      else if (u.type === 'triple' || u.type === 'bounce') p[u.type] = POWER_SECONDS;
+      else if (u.type === 'triple' || u.type === 'bounce' || u.type === 'speed' || u.type === 'doubleDash') p[u.type] = POWER_SECONDS;
       else {
         p.weapon = u.type;
         p.weaponLeft = WEAPON_SECONDS;

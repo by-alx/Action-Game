@@ -6,10 +6,10 @@ import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECOND
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
 export const PICKUP_LABEL: Record<PickupType, string> = {
-  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', health: 'Health',
+  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash', health: 'Health',
   mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
 };
-const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', health: '#7dff8a' };
+const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0', health: '#7dff8a' };
 const CRATE_COLOR = '#c98a4b';
 const WEAPON_COLOR = '#ffd23f';
 const pickupColor = (type: PickupType) => POWER_COLOR[type as PowerType] ?? WEAPON_COLOR;
@@ -195,6 +195,7 @@ export class Renderer {
 
   private player(p: PlayerSnap, color: string, name: string, mine: boolean, dashCd: number, time: number): void {
     const { g } = this;
+    if (p.speed > 0) this.burst(p.x, p.y, 1, 40, POWER_COLOR.speed, 6); // leaves a trail
     g.globalAlpha = p.safe && Math.floor(time / 90) % 2 ? 0.45 : 1;
     g.save();
     g.translate(p.x, p.y);
@@ -423,7 +424,10 @@ export class Renderer {
     g.strokeStyle = pickupColor(type);
     g.stroke();
     g.beginPath();
-    if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
+    const by = y + bob;
+    if (type === 'speed') { g.moveTo(x + 3, by - 11); g.lineTo(x - 6, by + 2); g.lineTo(x + 5, by - 1); g.lineTo(x - 3, by + 11); }
+    else if (type === 'doubleDash') for (const dx of [-8, 1]) { g.moveTo(x + dx, by - 8); g.lineTo(x + dx + 8, by); g.lineTo(x + dx, by + 8); }
+    else if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
     else if (type === 'bounce') { g.moveTo(x - 10, y + bob - 5); g.lineTo(x - 3, y + bob + 6); g.lineTo(x + 4, y + bob - 6); g.lineTo(x + 10, y + bob + 5); }
     else if (type === 'health') { g.moveTo(x - 9, y + bob); g.lineTo(x + 9, y + bob); g.moveTo(x, y + bob - 9); g.lineTo(x, y + bob + 9); }
     else { g.moveTo(x - 7, y + bob - 7); g.lineTo(x + 7, y + bob - 7); g.lineTo(x + 6, y + bob + 3); g.lineTo(x, y + bob + 9); g.lineTo(x - 6, y + bob + 3); g.closePath(); }

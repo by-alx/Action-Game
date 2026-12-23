@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ALL_WALLS, BRICKS, PICKUP_SPOTS, SPAWNS, crateRect } from '../src/shared/arena.ts';
 import type { WeaponType } from '../src/shared/weapons.ts';
-import { DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
+import { DASH_COOLDOWN, DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
 import { Game } from '../src/server/game.ts';
 import { blockedGrid, flowField } from '../src/server/pathing.ts';
@@ -419,4 +419,53 @@ test('a crate hides its content until it is destroyed, then drops it', () => {
   place(game, 1, x, y);
   game.step();
   assert.equal(game.players.get(1)!.weapon, type);
+});
+
+test('speed makes you 40% faster, until it runs out', () => {
+  const distance = (speed: number) => {
+    const game = started('deathmatch', [1]);
+    place(game, 1, 100, 60).speed = speed;
+    for (let seq = 1; seq <= 120; seq++) { game.input(1, idle(seq, { mx: 1 })); game.step(); }
+    return game.players.get(1)!.x - 100;
+  };
+  const normal = distance(0);
+  assert.ok(Math.abs(distance(10) / normal - 1.4) < 0.01);
+  assert.ok(distance(1) < normal * 1.25);
+});
+
+test('double dash gives a second dash, and you are safe throughout', () => {
+  const dashes = (doubleDash: number) => {
+    const game = started('deathmatch', [1]);
+    const p = place(game, 1, 100, 60);
+    p.doubleDash = doubleDash;
+    // Three presses in quick succession.
+    for (let seq = 1; seq <= 20; seq++) {
+      game.input(1, idle(seq, { mx: 1, dash: seq % 5 === 1 && seq < 12 }));
+      game.step();
+      if (p.dashT > 0) assert.ok(p.safe > 0);
+    }
+    const count = game.snapshot().events.filter((e) => e.k === 'dash').length;
+    return { count, x: p.x, waiting: p.dashCd > 0 && p.dashCd < DASH_COOLDOWN };
+  };
+  const one = dashes(0), two = dashes(10);
+  assert.equal(one.count, 1);
+  assert.equal(two.count, 2);
+  assert.ok(two.x > one.x + 50 && two.waiting);
+});
+
+test('prediction matches the server with both movement bonuses under lag', () => {
+  const game = started('deathmatch', [1]);
+  Object.assign(place(game, 1, 100, 60), { speed: 2, doubleDash: 3 });
+  const client = new Predictor();
+  client.correct(0, game.moverOf(1).me);
+  const up: Input[] = [];
+  const track: { x: number; y: number }[] = [{ x: 0, y: 0 }];
+  for (let i = 0; i < 240; i++) {
+    up.push(client.step({ mx: Math.cos(i / 25), my: Math.sin(i / 25), dash: i % 60 < 2, fire: false, aim: 0 }));
+    track.push(client.position(1, 0));
+    if (up.length > 5) game.input(1, up.shift()!);
+    game.step();
+    const { ack } = game.moverOf(1), p = game.players.get(1)!;
+    if (ack > 0) assert.ok(Math.hypot(track[ack].x - p.x, track[ack].y - p.y) < 1e-6, `input ${ack}`);
+  }
 });

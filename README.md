@@ -16,7 +16,7 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
 
-The bonuses are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle) and shield. Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
+The bonuses are triple shot (every gun, but not the katana), bouncing shots (pistol, MP and sniper rifle), speed, double dash and shield. All but the shield last 10 seconds. Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 

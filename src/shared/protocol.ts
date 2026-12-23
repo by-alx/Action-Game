@@ -4,7 +4,7 @@ import type { WeaponType } from './weapons.ts';
 export type Mode = 'deathmatch' | 'coop';
 export type Phase = 'lobby' | 'playing' | 'results';
 export type EnemyType = 'grunt' | 'gunner' | 'splitter' | 'boss';
-export type PowerType = 'triple' | 'shield' | 'bounce' | 'health';
+export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' | 'health';
 export type PickupType = PowerType | Exclude<WeaponType, 'pistol'>;
 
 export const MAX_PLAYERS = 8;
@@ -29,7 +29,7 @@ export type GameEvent =
 
 export interface PlayerSnap {
   id: number; x: number; y: number; aim: number; hp: number; maxHp: number; alive: boolean;
-  safe: boolean; shield: boolean; triple: number; bounce: number; score: number; respawn: number;
+  safe: boolean; shield: boolean; triple: number; bounce: number; speed: number; doubleDash: number; score: number; respawn: number;
   weapon: WeaponType; weaponLeft: number;
 }
 /** [id, x, y, owner id, index in WEAPON_TYPES] */

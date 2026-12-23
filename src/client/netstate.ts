@@ -1,5 +1,5 @@
 import { ALL_WALLS, type Rect } from '../shared/arena.ts';
-import { newMover, stepMover, type Input, type Mover } from '../shared/physics.ts';
+import { newMover, nextDash, stepMover, type Input, type Mover } from '../shared/physics.ts';
 import type { WorldSnap } from '../shared/protocol.ts';
 
 /** How far behind the server everything but your own player is drawn, to hide network jitter. */
@@ -64,7 +64,7 @@ export class Predictor {
   alive = false;
   walls: Rect[] = ALL_WALLS;
 
-  get dashCd() { return this.mover.dashCd; }
+  get dashCd() { return nextDash(this.mover); }
 
   step(controls: Omit<Input, 'seq'>): Input {
     const input = { ...controls, seq: ++this.seq };
