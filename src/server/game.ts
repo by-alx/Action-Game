@@ -1,25 +1,30 @@
 import {
-  ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, POWER_SPOTS, SPAWNS, solidWalls, type Rect, type Vec,
+  ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, PICKUP_SPOTS, SPAWNS, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
-  BULLET_R, BULLET_SPEED, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
-  type Input, type Mover,
+  BULLET_R, DASH_TIME, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
+  type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
-  ROBOT, type EnemyType, type GameEvent, type Mode, type PowerType, type Result, type WorldSnap,
+  ROBOT, type EnemyType, type GameEvent, type Mode, type PickupType, type PowerType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
+import {
+  BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_PICKUPS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType,
+} from '../shared/weapons.ts';
 import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 
 export const ROUND_SECONDS = 120;
 const COUNTDOWN = 3;
-const FIRE_COOLDOWN = 0.28;
-/** Shorter than FIRE_COOLDOWN so steady fire always counts, but a triple shot only hurts once. */
-const HURT_SECONDS = 0.2;
+/** After touching a robot, and after a shield breaks. Bullets give no protection. */
+const TOUCH_IMMUNITY = 0.8;
+const SHIELD_IMMUNITY = 0.5;
 const RESPAWN_SECONDS = 2;
 const POWER_SECONDS = 10;
 const MAX_HP = 5;
-const BOUNCES = 1;
-const BOUNCES_BOOSTED = 4;
+const BOUNCES_BOOSTED = 3;
+/** Weapons lie around: at most this many, with a new one this often. */
+const MAX_WEAPONS = 3;
+const WEAPON_SPAWN_SECONDS = 6;
 const HEAL = 2;
 /** Wait before health appears, and again after someone takes it. */
 const HEALTH_SECONDS = 10;
@@ -31,23 +36,29 @@ const INPUT_BANK = 12;
 
 interface Player extends Mover {
   id: number; aim: number; hp: number; alive: boolean; respawn: number;
-  safe: number; hurt: number; fireCd: number;
+  safe: number; immune: number; fireCd: number;
+  weapon: WeaponType; weaponLeft: number;
   shield: boolean; triple: number; bounce: number;
   score: number; deaths: number;
   queue: Input[]; budget: number; ack: number;
 }
 
-interface Bullet {
-  id: number; x: number; y: number; vx: number; vy: number;
-  owner: number; bouncesLeft: number; bounced: boolean; life: number;
+interface Bullet extends Flight {
+  id: number; owner: number; bouncesLeft: number; bounced: boolean; life: number; damage: number;
+  /** What fired it; robots use plain bullets. */
+  weapon: WeaponType;
+  /** Players already hurt by this trigger pull, so a triple shot hurts once. Shared by its bullets. */
+  hurt: Set<number>;
 }
+
+interface Hit { by: number; damage: number; bounced: boolean; weapon: WeaponType | null }
 
 interface Enemy {
   id: number; type: EnemyType; x: number; y: number; r: number; hp: number; maxHp: number;
   speed: number; spawn: number; cooldown: number; spin: number; strafe: number;
 }
 
-interface Power { id: number; type: PowerType; x: number; y: number }
+interface Power { id: number; type: PickupType; x: number; y: number }
 
 const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
   grunt: { r: 16, hp: 2, speed: 150 },
@@ -81,6 +92,7 @@ export class Game {
   private intermission = 0;
   private powerTimer = 5;
   private healthTimer = HEALTH_SECONDS;
+  private weaponTimer = 2;
   private field: Int16Array = new Int16Array();
   private fieldTimer = 0;
   private grid: Grid = new Uint8Array();
@@ -96,7 +108,7 @@ export class Game {
   addPlayer(id: number): void {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
-      safe: 1.5, hurt: 0, fireCd: 0, shield: false, triple: 0, bounce: 0,
+      safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, shield: false, triple: 0, bounce: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
     this.players.set(id, p);
@@ -147,12 +159,13 @@ export class Game {
         id: p.id, x: round(p.x), y: round(p.y), aim: round(p.aim), hp: p.hp, maxHp: MAX_HP, alive: p.alive,
         safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce),
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
+        weapon: p.weapon, weaponLeft: round(p.weaponLeft),
       })),
-      bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, b.bounced ? 1 : 0]),
+      bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, b.bounced ? 1 : 0, WEAPON_TYPES.indexOf(b.weapon)]),
       enemies: this.enemies.map((e) =>
         [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
       powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
-      crates: this.crates.map((c) => c.hp),
+      crates: this.crates.map((c) => round(c.hp)),
       events,
     };
   }
@@ -170,10 +183,12 @@ export class Game {
   private stepPlayer(p: Player): void {
     // These run on server time, not on inputs, so a silent client cannot freeze its own invulnerability.
     p.safe = Math.max(0, p.safe - DT);
-    p.hurt = Math.max(0, p.hurt - DT);
+    p.immune = Math.max(0, p.immune - DT);
     p.fireCd = Math.max(0, p.fireCd - DT);
     p.triple = Math.max(0, p.triple - DT);
     p.bounce = Math.max(0, p.bounce - DT);
+    p.weaponLeft = Math.max(0, p.weaponLeft - DT);
+    if (p.weaponLeft === 0) p.weapon = 'pistol';
 
     if (!p.alive && this.mode === 'deathmatch') {
       p.respawn -= DT;
@@ -196,17 +211,62 @@ export class Game {
   }
 
   private fire(p: Player): void {
-    p.fireCd = FIRE_COOLDOWN;
+    const w = WEAPONS[p.weapon];
+    p.fireCd = w.cooldown;
     if (p.dashT === 0) p.safe = 0; // shooting gives up spawn protection
-    const spread = p.triple > 0 ? [-0.16, 0, 0.16] : [0];
-    for (const s of spread) this.shoot(p, p.aim + s, BULLET_SPEED, p.id, p.bounce > 0 ? BOUNCES_BOOSTED : BOUNCES);
-    this.events.push({ k: 'fire', x: round(p.x), y: round(p.y), by: p.id });
+    this.events.push({ k: 'fire', x: round(p.x), y: round(p.y), by: p.id, w: p.weapon, aim: round(p.aim) });
+    if (p.weapon === 'katana') { this.swing(p); return; }
+    const angles = w.boostable && p.triple > 0 ? [-0.16, 0, 0.16] : [0];
+    const hurt = new Set<number>();
+    for (const a of angles) {
+      const angle = p.aim + a + (this.random() * 2 - 1) * w.spread;
+      this.shoot(p, angle, w.speed, p.id, w.boostable && p.bounce > 0 ? BOUNCES_BOOSTED : 0, p.weapon, hurt);
+    }
   }
 
-  private shoot(from: Vec, angle: number, speed: number, owner: number, bounces: number): void {
+  private shoot(
+    from: Vec, angle: number, speed: number, owner: number, bounces: number, weapon: WeaponType, hurt: Set<number>,
+  ): void {
+    const { damage, life, pierce } = WEAPONS[weapon];
     this.bullets.push({
       id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      owner, bouncesLeft: bounces, bounced: false, life: 6,
+      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, weapon, hurt,
+    });
+  }
+
+  /** A katana hits everything in an arc in front of the player, but not through walls. */
+  private swing(p: Player): void {
+    const { damage } = WEAPONS.katana;
+    const inArc = (at: Vec, r: number) => {
+      if (dist(p, at) > KATANA_REACH + r) return false;
+      const off = Math.atan2(at.y - p.y, at.x - p.x) - p.aim;
+      return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < KATANA_ARC;
+    };
+    const reaches = (at: Vec, r: number) => inArc(at, r) && clearPath(p, at, 1, this.walls);
+    const players = this.mode === 'coop' ? [] : [...this.players.values()].filter((q) => q !== p && q.alive && reaches(q, PLAYER_R));
+    const enemies = this.enemies.filter((e) => inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
+    for (const q of players) this.hurtPlayer(q, { by: p.id, damage, bounced: false, weapon: 'katana' });
+    for (const e of enemies) this.hurtEnemy(e, damage, p.id, e);
+    CRATES.forEach((c, i) => { if (inArc({ x: c.x + CELL / 2, y: c.y + CELL / 2 }, 0)) this.damageCrate(i, damage); });
+  }
+
+  /** Splash damage: hurts everyone nearby, the shooter and teammates included. Walls give cover. */
+  private explode(b: Bullet): void {
+    this.events.push({ k: 'blast', x: Math.round(b.x), y: Math.round(b.y) });
+    const damageAt = (at: Vec, r: number) => {
+      const gap = dist(b, at) - r;
+      if (gap > BLAST_RADIUS || !clearPath(b, at, 1, this.walls)) return 0;
+      return gap < BLAST_RADIUS / 3 ? b.damage : gap < (BLAST_RADIUS * 2) / 3 ? b.damage - 1 : b.damage - 2;
+    };
+    // Work everything out before crates break, so they still count as cover.
+    const players = [...this.players.values()].filter((p) => p.alive).map((p) => ({ p, damage: damageAt(p, PLAYER_R) }));
+    const enemies = this.enemies.map((e) => ({ e, damage: damageAt(e, e.r) }));
+    for (const { p, damage } of players) {
+      if (damage > 0) this.hurtPlayer(p, { by: b.owner, damage, bounced: false, weapon: 'rocket' });
+    }
+    for (const { e, damage } of enemies) if (damage > 0) this.hurtEnemy(e, damage, b.owner, e);
+    CRATES.forEach((c, i) => {
+      if (dist(b, { x: c.x + CELL / 2, y: c.y + CELL / 2 }) < BLAST_RADIUS) this.damageCrate(i, b.damage);
     });
   }
 
@@ -232,29 +292,31 @@ export class Game {
   }
 
   /** Returns false if the player could not be hurt. */
-  private hurtPlayer(p: Player, by: number, bounced: boolean): boolean {
-    if (!p.alive || p.safe > 0 || p.hurt > 0) return false;
-    p.hurt = HURT_SECONDS;
+  private hurtPlayer(p: Player, hit: Hit): boolean {
+    if (!p.alive || p.safe > 0 || p.immune > 0) return false;
     if (p.shield) {
       p.shield = false;
+      p.immune = SHIELD_IMMUNITY; // otherwise fast weapons would burn it off for nothing
       this.events.push({ k: 'block', x: round(p.x), y: round(p.y) });
       return true;
     }
-    p.hp--;
+    p.hp -= hit.damage;
     if (p.hp > 0) {
-      this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id });
+      this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id, damage: hit.damage });
       return true;
     }
+    p.hp = 0;
     p.alive = false;
     p.deaths++;
     p.respawn = RESPAWN_SECONDS;
-    p.triple = p.bounce = 0;
+    p.triple = p.bounce = p.weaponLeft = 0;
+    p.weapon = 'pistol';
     if (this.mode === 'deathmatch') {
-      const killer = this.players.get(by);
+      const killer = this.players.get(hit.by);
       if (killer === p) p.score--;
       else if (killer) killer.score++;
     }
-    this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by, bounced });
+    this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by: hit.by, bounced: hit.bounced, w: hit.weapon });
     return true;
   }
 
@@ -267,38 +329,61 @@ export class Game {
     const kept = current.filter((b) => {
       b.life -= DT;
       if (b.life <= 0) return false;
-      const wall = stepBullet(b, this.walls);
-      if (wall) {
-        this.damageCrate(CRATES.indexOf(wall));
-        if (b.bouncesLeft-- <= 0) return false;
-        b.bounced = true;
-        this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
-      }
-      return !this.bulletHits(b);
+      // Fast shots move in several short steps, so they can't skip past anything.
+      const steps = Math.ceil((Math.hypot(b.vx, b.vy) * DT) / 12);
+      for (let i = 0; i < steps; i++) if (!this.advance(b, DT / steps)) return false;
+      return true;
     });
     this.bullets = kept.concat(this.bullets);
   }
 
-  /** The core rule: a bounced bullet hurts anyone, including whoever fired it. */
+  /** Returns false once the bullet is spent. */
+  private advance(b: Bullet, dt: number): boolean {
+    const wall = stepBullet(b, this.walls, dt);
+    if (wall) {
+      if (b.weapon === 'rocket') { this.explode(b); return false; }
+      this.damageCrate(CRATES.indexOf(wall), b.damage);
+      if (b.weapon !== 'flame') this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
+      if (!b.inside) {
+        if (b.bouncesLeft-- <= 0) return false;
+        b.bounced = true;
+      }
+    }
+    if (!this.bulletHits(b)) return true;
+    if (b.weapon === 'rocket') this.explode(b);
+    return false;
+  }
+
+  /** Whether it struck someone. Once bounced it hurts anyone, including whoever fired it. */
   private bulletHits(b: Bullet): boolean {
     const fromPlayer = b.owner !== ROBOT;
+    const r = b.weapon === 'flame' ? FLAME_R : BULLET_R;
+    const splash = b.weapon === 'rocket'; // the explosion does the damage instead
     for (const p of this.players.values()) {
-      if (!p.alive || p.safe > 0 || dist(b, p) > PLAYER_R + BULLET_R) continue;
+      if (!p.alive || p.safe > 0 || dist(b, p) > PLAYER_R + r) continue;
       const friendly = fromPlayer && (p.id === b.owner || this.mode === 'coop');
       if (friendly && !b.bounced) continue;
-      this.hurtPlayer(p, b.owner, b.bounced);
+      if (!splash && !b.hurt.has(p.id)) {
+        b.hurt.add(p.id);
+        this.hurtPlayer(p, { by: b.owner, damage: b.damage, bounced: b.bounced, weapon: fromPlayer ? b.weapon : null });
+      }
       return true;
     }
     if (!fromPlayer && !b.bounced) return false;
     for (const e of this.enemies) {
-      if (e.spawn > 0 || e.hp <= 0 || dist(b, e) > e.r + BULLET_R) continue;
+      if (e.spawn > 0 || e.hp <= 0 || dist(b, e) > e.r + r) continue;
       if (!fromPlayer && e.type === 'boss') continue; // or it would slowly defeat itself
-      e.hp--;
-      if (e.hp <= 0) this.killEnemy(e, b.owner);
-      else this.events.push({ k: 'hit', x: Math.round(b.x), y: Math.round(b.y), v: ROBOT });
+      if (!splash) this.hurtEnemy(e, b.damage, b.owner, b);
       return true;
     }
     return false;
+  }
+
+  private hurtEnemy(e: Enemy, damage: number, by: number, at: Vec): void {
+    if (e.spawn > 0 || e.hp <= 0) return;
+    e.hp -= damage;
+    if (e.hp <= 0) this.killEnemy(e, by);
+    else this.events.push({ k: 'hit', x: Math.round(at.x), y: Math.round(at.y), v: ROBOT, damage });
   }
 
   // --- crates ---
@@ -310,10 +395,11 @@ export class Game {
   }
 
   /** Takes -1 for a permanent wall, which does nothing. */
-  private damageCrate(index: number): void {
+  private damageCrate(index: number, damage: number): void {
     const crate = this.crates[index];
     if (!crate || crate.hp <= 0) return;
-    if (--crate.hp > 0) return;
+    crate.hp = Math.max(0, crate.hp - damage);
+    if (crate.hp > 0) return;
     crate.rebuild = CRATE_REBUILD_SECONDS;
     const r = CRATES[index];
     this.events.push({ k: 'break', x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -340,15 +426,22 @@ export class Game {
   private stepPowers(): void {
     // Health has its own slot, so leftover power-ups can't crowd it out.
     const health = this.powers.filter((u) => u.type === 'health').length;
+    const weapons = this.powers.filter((u) => u.type in WEAPONS).length;
     this.powerTimer -= DT;
     if (this.powerTimer <= 0) {
       this.powerTimer = 7;
-      if (this.powers.length - health < 3) this.addPower(this.pick<PowerType>(['triple', 'shield', 'bounce']));
+      if (this.powers.length - health - weapons < 3) this.addPickup(this.pick<PowerType>(['triple', 'shield', 'bounce']));
     }
     if (health === 0) this.healthTimer -= DT;
     if (this.healthTimer <= 0) {
       this.healthTimer = HEALTH_SECONDS;
-      this.addPower('health');
+      this.addPickup('health');
+    }
+    this.weaponTimer -= DT;
+    if (this.weaponTimer <= 0) {
+      this.weaponTimer = WEAPON_SPAWN_SECONDS;
+      const missing = WEAPON_PICKUPS.filter((w) => !this.powers.some((u) => u.type === w));
+      if (weapons < MAX_WEAPONS) this.addPickup(this.pick(missing) as PickupType);
     }
     this.powers = this.powers.filter((u) => {
       const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18
@@ -356,14 +449,19 @@ export class Game {
       if (!p) return true;
       if (u.type === 'health') p.hp = Math.min(MAX_HP, p.hp + HEAL);
       else if (u.type === 'shield') p.shield = true;
-      else p[u.type] = POWER_SECONDS;
+      else if (u.type === 'triple' || u.type === 'bounce') p[u.type] = POWER_SECONDS;
+      else {
+        p.weapon = u.type;
+        p.weaponLeft = WEAPON_SECONDS;
+        p.fireCd = 0;
+      }
       this.events.push({ k: 'power', x: u.x, y: u.y, by: p.id, type: u.type });
       return false;
     });
   }
 
-  private addPower(type: PowerType): void {
-    const free = POWER_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
+  private addPickup(type: PickupType): void {
+    const free = PICKUP_SPOTS.filter((s) => !this.powers.some((u) => u.x === s.x && u.y === s.y));
     this.powers.push({ id: this.nextId++, type, ...this.pick(free) });
   }
 
@@ -425,7 +523,8 @@ export class Game {
   }
 
   private ring(from: Vec, count: number, speed: number, offset: number): void {
-    for (let i = 0; i < count; i++) this.shoot(from, offset + (i / count) * Math.PI * 2, speed, ROBOT, 1);
+    const hurt = new Set<number>();
+    for (let i = 0; i < count; i++) this.shoot(from, offset + (i / count) * Math.PI * 2, speed, ROBOT, 1, 'pistol', hurt);
   }
 
   private stepEnemies(): void {
@@ -444,7 +543,7 @@ export class Game {
       this.moveEnemy(e, target);
       this.enemyAttack(e, target);
       for (const p of alive) {
-        if (dist(p, e) < e.r + PLAYER_R - 2 && this.hurtPlayer(p, ROBOT, false)) p.hurt = 0.8;
+        if (dist(p, e) < e.r + PLAYER_R - 2 && this.hurtPlayer(p, { by: ROBOT, damage: 1, bounced: false, weapon: null })) p.immune = TOUCH_IMMUNITY;
       }
     }
 
@@ -479,14 +578,17 @@ export class Game {
     const aim = Math.atan2(target.y - e.y, target.x - e.x);
     if (e.type === 'gunner' && clearPath(e, target, BULLET_R, this.walls)) {
       e.cooldown = 1.7;
-      this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, ROBOT, 1);
+      this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, ROBOT, 1, 'pistol', new Set());
     } else if (e.type === 'boss' && !this.insideWall(e)) {
       e.cooldown = 1.5;
       e.spin++;
       if (e.spin % 2) this.ring(e, 14, 230, e.spin * 0.35);
-      else for (const s of [-0.2, 0, 0.2]) this.shoot(e, aim + s, 340, ROBOT, 1);
+      else {
+        const hurt = new Set<number>();
+        for (const s of [-0.2, 0, 0.2]) this.shoot(e, aim + s, 340, ROBOT, 1, 'pistol', hurt);
+      }
     } else return;
-    this.events.push({ k: 'fire', x: Math.round(e.x), y: Math.round(e.y), by: ROBOT });
+    this.events.push({ k: 'fire', x: Math.round(e.x), y: Math.round(e.y), by: ROBOT, w: 'pistol', aim: round(aim) });
   }
 
   /** Bullets fired from within a wall would be stuck there, so a hovering boss holds its fire. */

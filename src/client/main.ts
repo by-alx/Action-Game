@@ -3,10 +3,11 @@ import { DT } from '../shared/physics.ts';
 import {
   ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
 } from '../shared/protocol.ts';
-import { isMuted, sounds, toggleMute, unlockAudio } from './audio.ts';
+import { WEAPONS } from '../shared/weapons.ts';
+import { isMuted, shotSounds, sounds, toggleMute, unlockAudio } from './audio.ts';
 import { listen, mouse, readControls, releaseAll } from './input.ts';
 import { Interpolator, Predictor } from './netstate.ts';
-import { COLORS, POWER_LABEL, Renderer } from './render.ts';
+import { COLORS, PICKUP_LABEL, Renderer } from './render.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('game');
@@ -86,14 +87,15 @@ function receive(msg: ServerMsg): void {
 
 function onEvent(e: GameEvent): void {
   renderer.effect(e, colorOf, me);
-  sounds[e.k]();
+  if (e.k === 'fire') shotSounds[e.w]();
+  else if (e.k !== 'hit' || e.damage >= 0.5) sounds[e.k]();
   if (e.k === 'wave') {
     waveShownUntil = performance.now() + 1800;
   } else if (e.k === 'kill') {
     const victim = nameOf(e.v);
-    if (e.by === e.v) feed(`${victim} hit themselves`);
-    else feed(`${nameOf(e.by)} got ${victim}${e.bounced ? ' off the wall' : ''}`);
-  } else if (e.k === 'power') feed(`${nameOf(e.by)} picked up ${POWER_LABEL[e.type].toLowerCase()}`);
+    if (e.by === e.v) feed(e.w === 'rocket' ? `${victim} blew themselves up` : `${victim} hit themselves`);
+    else feed(`${nameOf(e.by)} got ${victim}${e.w && e.w !== 'pistol' ? ` (${WEAPONS[e.w].label})` : ''}${e.bounced ? ' off the wall' : ''}`);
+  } else if (e.k === 'power') feed(`${nameOf(e.by)} picked up ${PICKUP_LABEL[e.type]}`);
 }
 
 // --- interface ---
@@ -184,9 +186,10 @@ function updateHud(w: WorldSnap): void {
 
   const mine = w.players.find((p) => p.id === me);
   const active = mine ? [
+    mine.weapon !== 'pistol' && `${WEAPONS[mine.weapon].label} ${Math.ceil(mine.weaponLeft)}s`,
     mine.shield && 'Shield',
     mine.triple > 0 && `Triple shot ${Math.ceil(mine.triple)}s`,
-    mine.bounce > 0 && `Extra bounces ${Math.ceil(mine.bounce)}s`,
+    mine.bounce > 0 && `Bouncing shots ${Math.ceil(mine.bounce)}s`,
   ].filter(Boolean) : [];
   setText('powers', active.join('  ·  '));
 

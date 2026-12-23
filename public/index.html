@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ricochet</title>
-  <meta name="description" content="A multiplayer arena shooter where every shot bounces. Share a link and play.">
+  <meta name="description" content="A multiplayer arena shooter with six weapons and breakable cover. Share a link and play.">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -25,7 +25,7 @@
 
     <form id="join" class="panel">
       <h1>Ricochet</h1>
-      <p>Every shot bounces once. After that it can hit anyone, including you.</p>
+      <p>Grab weapons, break cover and outlast your friends.</p>
       <p id="touch-note" hidden>Ricochet needs a keyboard and mouse. Open this link on a computer to play.</p>
       <label for="name">Your name</label>
       <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" required>
@@ -47,11 +47,11 @@
         <ul id="members"></ul>
         <fieldset id="modes">
           <legend>Mode</legend>
-          <label><input type="radio" name="mode" value="deathmatch"><span><b>Deathmatch</b>Most kills in 2 minutes wins. Shooting yourself costs a point.</span></label>
+          <label><input type="radio" name="mode" value="deathmatch"><span><b>Deathmatch</b>Most kills in 2 minutes wins. Blowing yourself up costs a point.</span></label>
           <label><input type="radio" name="mode" value="coop"><span><b>Co-op waves</b>Survive the robots together. Fallen players return next wave. Works solo.</span></label>
         </fieldset>
         <p class="keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim and shoot <kbd>Space</kbd> dodge</p>
-        <p class="keys">Brown crates break after three hits and grow back.</p>
+        <p class="keys">Picked-up weapons last 20 seconds. Brown crates can be destroyed and grow back.</p>
       </div>
       <button id="start" class="primary" type="button">Start</button>
       <button id="back" type="button" hidden>Back to lobby</button>

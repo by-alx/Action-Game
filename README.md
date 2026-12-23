@@ -1,11 +1,22 @@
 # Ricochet
 
-A multiplayer arena shooter for the browser where every shot bounces. Bullets bounce once by default, and after that they can hit anyone, including whoever fired them. Two to eight players join with a link; no account needed.
+A multiplayer arena shooter for the browser with six weapons, ricochets and breakable cover. Two to eight players join with a link; no account needed.
 
-- **Deathmatch**: most kills in two minutes wins. Shooting yourself costs a point.
+- **Deathmatch**: most kills in two minutes wins. Blowing yourself up costs a point.
 - **Co-op waves**: survive robots together, with a boss every fifth wave. Also works solo.
 
-Brown crates break after three hits and grow back 20 seconds later. Pick-ups: triple shot, shield, extra bounces and health.
+Everyone starts with a pistol. Weapons found in the arena last 20 seconds:
+
+| Weapon | Effect |
+|---|---|
+| Pistol | 1 damage, no time limit |
+| MP | Fires four times as fast, 0.5 damage a hit |
+| Sniper rifle | 3 damage, passes through one wall |
+| Rocket launcher | 1 to 3 splash damage to everyone nearby, including you and teammates |
+| Flamethrower | Heavy damage at short range |
+| Katana | 2 damage to everything in front of you |
+
+Other pickups are triple shot, bouncing shots (both for the pistol, MP and sniper rifle), shield and health. A bounced shot can hit anyone, including whoever fired it. Brown crates can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
@@ -55,4 +66,4 @@ Rooms live in memory. Run a single instance, and expect a restart to end running
 
 The server simulates at 60 ticks per second and sends 30 snapshots per second. Clients only send inputs. Your own movement is predicted and then corrected by the server; everything else is drawn 80 ms behind and interpolated.
 
-To tune the game, start with the constants at the top of `src/server/game.ts` and `src/shared/physics.ts`. The arena layout is in `src/shared/arena.ts`.
+To tune the game, start with `src/shared/weapons.ts` and the constants at the top of `src/server/game.ts` and `src/shared/physics.ts`. The arena layout is in `src/shared/arena.ts`.

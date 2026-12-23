@@ -1,4 +1,4 @@
-import type { Rect, Vec } from './arena.ts';
+import { BORDER, type Rect, type Vec } from './arena.ts';
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -8,7 +8,6 @@ export const DASH_SPEED = 900;
 export const DASH_TIME = 0.16;
 export const DASH_COOLDOWN = 1.4;
 export const BULLET_R = 5;
-export const BULLET_SPEED = 560;
 
 /** The part of a player that the client predicts. Both sides must step it identically. */
 export interface Mover {
@@ -87,14 +86,36 @@ export function stepMover(p: Mover, input: Input, walls: Rect[]): boolean {
   return started;
 }
 
-/** Advance a bullet one tick, reflecting off walls. Returns the wall it bounced off, if any. */
-export function stepBullet(b: { x: number; y: number; vx: number; vy: number }, walls: Rect[]): Rect | null {
+export interface Flight {
+  x: number; y: number; vx: number; vy: number;
+  /** Walls it can still pass through. */
+  pierce: number;
+  /** True while passing through one. */
+  inside: boolean;
+}
+
+/**
+ * Advance a projectile by `dt`. Returns the wall it touched, if any: it either
+ * entered it (`inside` is now true) or was reflected. Touching blocks count as one wall.
+ */
+export function stepBullet(b: Flight, walls: Rect[], dt = DT): Rect | null {
+  if (b.inside && !wallAt(b.x, b.y, BULLET_R, walls)) b.inside = false;
+  const solid = b.inside ? BORDER : walls;
+  const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+  if (b.pierce > 0 && !b.inside) {
+    const wall = wallAt(nx, ny, BULLET_R, walls);
+    if (wall && !BORDER.includes(wall)) {
+      b.pierce--;
+      b.inside = true;
+      b.x = nx;
+      b.y = ny;
+      return wall;
+    }
+  }
   let hit: Rect | null = null;
-  const nx = b.x + b.vx * DT;
-  const side = wallAt(nx, b.y, BULLET_R, walls);
+  const side = wallAt(nx, b.y, BULLET_R, solid);
   if (side) { b.vx = -b.vx; hit = side; } else b.x = nx;
-  const ny = b.y + b.vy * DT;
-  const cap = wallAt(b.x, ny, BULLET_R, walls);
+  const cap = wallAt(b.x, ny, BULLET_R, solid);
   if (cap) { b.vy = -b.vy; hit = cap; } else b.y = ny;
   return hit;
 }

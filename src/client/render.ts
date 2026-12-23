@@ -1,20 +1,33 @@
 import { ARENA_H, ARENA_W, CELL, CRATES, CRATE_HP, WALLS, type Rect } from '../shared/arena.ts';
-import { BULLET_R, BULLET_SPEED, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
-import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
+import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
+import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
+import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
-export const POWER_LABEL: Record<PowerType, string> = { triple: 'Triple shot', shield: 'Shield', bounce: 'Extra bounces', health: 'Health' };
+export const PICKUP_LABEL: Record<PickupType, string> = {
+  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', health: 'Health',
+  mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
+};
 const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', health: '#7dff8a' };
 const CRATE_COLOR = '#c98a4b';
+const WEAPON_COLOR = '#ffd23f';
+const pickupColor = (type: PickupType) => POWER_COLOR[type as PowerType] ?? WEAPON_COLOR;
 const ENEMY_R: Record<EnemyType, number> = { grunt: 16, gunner: 17, splitter: 19, boss: 48 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string }
+
+interface Swing { by: number; aim: number; life: number }
+interface Blast { x: number; y: number; life: number }
+const SWING_SECONDS = 0.16;
+const BLAST_SECONDS = 0.35;
 
 export class Renderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private particles: Particle[] = [];
+  private swings: Swing[] = [];
+  private blasts: Blast[] = [];
   private trails = new Map<number, { x: number; y: number }[]>();
   private shake = 0;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,7 +40,7 @@ export class Renderer {
     this.g = canvas.getContext('2d')!;
   }
 
-  reset(): void { this.particles = []; this.trails.clear(); this.shake = 0; }
+  reset(): void { this.particles = []; this.swings = []; this.blasts = []; this.trails.clear(); this.shake = 0; }
 
   toArena(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
@@ -37,13 +50,15 @@ export class Renderer {
   effect(e: GameEvent, colorOf: (id: number) => string, me: number): void {
     switch (e.k) {
       case 'bounce': this.burst(e.x, e.y, 5, 130, '#f4eefb', 2); break;
-      case 'hit': this.burst(e.x, e.y, 9, 190, e.v === ROBOT ? ROBOT_COLOR : colorOf(e.v), 3); if (e.v === me) this.shake = 9; break;
+      case 'hit': this.burst(e.x, e.y, 9, 190, e.v === ROBOT ? ROBOT_COLOR : colorOf(e.v), 3); if (e.v === me) this.shake = Math.max(this.shake, 3 + e.damage * 6); break;
+      case 'fire': if (e.w === 'katana') this.swings.push({ by: e.by, aim: e.aim, life: SWING_SECONDS }); break;
+      case 'blast': this.blasts.push({ x: e.x, y: e.y, life: BLAST_SECONDS }); this.burst(e.x, e.y, 50, 420, '#ff9a3f', 6); this.shake = Math.max(this.shake, 14); break;
       case 'block': this.burst(e.x, e.y, 16, 220, POWER_COLOR.shield, 3); break;
       case 'dash': this.burst(e.x, e.y, 9, 90, colorOf(e.by), 4); break;
       case 'kill': this.burst(e.x, e.y, 42, 360, colorOf(e.v), 5); this.shake = Math.max(this.shake, e.v === me ? 18 : 7); break;
       case 'boom': this.burst(e.x, e.y, e.type === 'boss' ? 110 : 22, e.type === 'boss' ? 520 : 260, ROBOT_COLOR, 4); this.shake = Math.max(this.shake, e.type === 'boss' ? 22 : 4); break;
       case 'break': this.burst(e.x, e.y, 24, 230, CRATE_COLOR, 6); break;
-      case 'power': this.burst(e.x, e.y, 18, 200, POWER_COLOR[e.type], 3); break;
+      case 'power': this.burst(e.x, e.y, 18, 200, pickupColor(e.type), 3); break;
     }
   }
 
@@ -84,7 +99,9 @@ export class Renderer {
       for (const p of world.players) if (p.alive) this.player(p, colorOf(p.id), info.get(p.id)?.name ?? '', p.id === me, dashCd, world.time);
       this.bullets(world, colorOf);
     }
+    this.drawBlasts(dt);
     this.drawParticles(dt);
+    this.swings = this.swings.filter((s) => (s.life -= dt) > 0);
   }
 
   private arena(): void {
@@ -113,32 +130,37 @@ export class Renderer {
     g.lineWidth = 3;
     g.strokeRect(x + 3, y + 3, w - 6, h - 6);
     g.beginPath();
-    if (hp === CRATE_HP) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
+    if (hp > CRATE_HP - 1) { g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); }
     g.stroke();
     g.beginPath();
     g.strokeStyle = '#1b1525';
-    if (hp < CRATE_HP) { g.moveTo(x + 8, y); g.lineTo(x + 17, y + 14); g.lineTo(x + 11, y + 24); g.lineTo(x + 20, y + h); }
-    if (hp === 1) { g.moveTo(x + w, y + 9); g.lineTo(x + 26, y + 16); g.lineTo(x + 31, y + 26); g.lineTo(x + 11, y + 24); }
+    if (hp <= CRATE_HP - 1) { g.moveTo(x + 8, y); g.lineTo(x + 17, y + 14); g.lineTo(x + 11, y + 24); g.lineTo(x + 20, y + h); }
+    if (hp <= 1) { g.moveTo(x + w, y + 9); g.lineTo(x + 26, y + 16); g.lineTo(x + 31, y + 26); g.lineTo(x + 11, y + 24); }
     g.stroke();
   }
 
-  /** Dotted preview of the shot up to and just past its first bounce. */
+  /** Dotted preview of the shot: up to the wall that stops it, or just past its first bounce. */
   private aimLine(p: PlayerSnap, color: string, walls: Rect[]): void {
+    if (p.weapon === 'katana' || p.weapon === 'flame') return;
     const { g } = this;
-    const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * BULLET_SPEED, vy: Math.sin(p.aim) * BULLET_SPEED };
-    g.beginPath();
-    g.moveTo(b.x, b.y);
-    let after = -1;
-    for (let i = 0; i < 240 && after !== 0; i++) {
-      if (stepBullet(b, walls) && after < 0) { g.lineTo(b.x, b.y); after = 16; }
-      else if (after > 0) after--;
-    }
-    g.lineTo(b.x, b.y);
+    const { pierce, boostable } = WEAPONS[p.weapon];
+    const speed = 560;
+    const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, pierce, inside: false };
     g.strokeStyle = color;
     g.globalAlpha = 0.32;
     g.lineWidth = 2;
     g.setLineDash([3, 11]);
+    g.beginPath();
+    g.moveTo(b.x, b.y);
+    let after = -1;
+    for (let i = 0; i < 240 && after !== 0; i++) {
+      const wall = stepBullet(b, walls);
+      if (after > 0) after--;
+      else if (wall && !b.inside) { g.lineTo(b.x, b.y); after = boostable && p.bounce > 0 ? 16 : 0; }
+    }
+    g.lineTo(b.x, b.y);
     g.stroke();
+    if (p.weapon === 'rocket') { disc(g, b.x, b.y, BLAST_RADIUS); g.stroke(); }
     g.setLineDash([]);
     g.globalAlpha = 1;
   }
@@ -149,9 +171,9 @@ export class Renderer {
     g.save();
     g.translate(p.x, p.y);
     g.rotate(p.aim);
-    g.fillStyle = '#f4eefb';
-    g.fillRect(6, -5, 21, 10);
+    drawWeapon(g, p.weapon);
     g.restore();
+    this.swing(p, color);
     disc(g, p.x, p.y, PLAYER_R);
     g.fillStyle = color;
     g.fill();
@@ -184,8 +206,11 @@ export class Renderer {
     g.fillText(name, p.x, p.y - 40);
     const pip = 11;
     for (let i = 0; i < p.maxHp; i++) {
-      g.fillStyle = i < p.hp ? color : '#4a3d63';
-      g.fillRect(p.x - (p.maxHp * pip) / 2 + i * pip + 1, p.y - 33, pip - 2, 5);
+      const x = p.x - (p.maxHp * pip) / 2 + i * pip + 1;
+      g.fillStyle = '#4a3d63';
+      g.fillRect(x, p.y - 33, pip - 2, 5);
+      g.fillStyle = color;
+      g.fillRect(x, p.y - 33, (pip - 2) * Math.max(0, Math.min(1, p.hp - i)), 5);
     }
   }
 
@@ -231,23 +256,39 @@ export class Renderer {
     const { g } = this;
     const live = new Map<number, { x: number; y: number }[]>();
     g.lineCap = 'butt';
-    for (const [id, x, y, owner, bounced] of world.bullets) {
+    for (const [id, x, y, owner, bounced, kind] of world.bullets) {
       const trail = this.trails.get(id) ?? [];
       trail.push({ x, y });
       if (trail.length > 9) trail.shift();
       live.set(id, trail);
       const color = colorOf(owner);
+      const weapon = WEAPON_TYPES[kind];
+      if (weapon === 'flame') { this.flame(x, y, trail, id); continue; }
+      const size = owner !== ROBOT && weapon === 'mp' ? BULLET_R * 0.7 : BULLET_R;
       g.strokeStyle = color;
       for (let i = 1; i < trail.length; i++) {
         g.globalAlpha = (i / trail.length) * 0.5;
-        g.lineWidth = (i / trail.length) * BULLET_R * 2;
+        g.lineWidth = (i / trail.length) * size * 2;
         g.beginPath();
         g.moveTo(trail[i - 1].x, trail[i - 1].y);
         g.lineTo(trail[i].x, trail[i].y);
         g.stroke();
       }
       g.globalAlpha = 1;
-      disc(g, x, y, BULLET_R + 1);
+      if (weapon === 'rocket') {
+        const from = trail[0];
+        g.save();
+        g.translate(x, y);
+        g.rotate(Math.atan2(y - from.y, x - from.x));
+        g.fillStyle = '#f4eefb';
+        g.fillRect(-11, -5, 20, 10);
+        g.fillStyle = color;
+        g.fillRect(4, -5, 8, 10);
+        g.restore();
+        this.burst(x, y, 1, 30, '#ff9a3f', 5);
+        continue;
+      }
+      disc(g, x, y, size + 1);
       g.fillStyle = bounced ? '#fff' : color; // white core: this one can hit anybody
       g.fill();
       g.lineWidth = 2.5;
@@ -256,14 +297,84 @@ export class Renderer {
     this.trails = live;
   }
 
-  private power(type: PowerType, x: number, y: number, time: number): void {
+  /** Flames swell and redden over their short life; the trail tells how old one is. */
+  private flame(x: number, y: number, trail: { x: number; y: number }[], id: number): void {
+    const { g } = this;
+    const age = Math.min(1, Math.hypot(x - trail[0].x, y - trail[0].y) / 55);
+    const r = 8 + age * FLAME_R;
+    g.globalAlpha = 0.8 - age * 0.2;
+    g.fillStyle = id % 2 ? '#ff8a2f' : '#f2542d';
+    disc(g, x, y, r);
+    g.fill();
+    g.fillStyle = '#ffe07a';
+    disc(g, x, y, r * (0.75 - age * 0.35));
+    g.fill();
+    g.globalAlpha = 1;
+  }
+
+  private swing(p: PlayerSnap, color: string): void {
+    const s = this.swings.find((q) => q.by === p.id);
+    if (!s) return;
+    const { g } = this;
+    const done = 1 - s.life / SWING_SECONDS;
+    g.beginPath();
+    g.arc(p.x, p.y, KATANA_REACH - 8, s.aim - KATANA_ARC, s.aim - KATANA_ARC + KATANA_ARC * 2 * Math.min(1, done + 0.3));
+    g.globalAlpha = 1 - done * 0.6;
+    g.lineWidth = 15;
+    g.strokeStyle = color;
+    g.stroke();
+    g.lineWidth = 5;
+    g.strokeStyle = '#fff';
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+
+  private drawBlasts(dt: number): void {
+    const { g } = this;
+    this.blasts = this.blasts.filter((b) => (b.life -= dt) > 0);
+    for (const b of this.blasts) {
+      const left = b.life / BLAST_SECONDS;
+      disc(g, b.x, b.y, BLAST_RADIUS * (1 - left * left * 0.6));
+      g.globalAlpha = left * 0.45;
+      g.fillStyle = '#ff9a3f';
+      g.fill();
+      g.globalAlpha = left;
+      g.lineWidth = 5;
+      g.strokeStyle = '#ffe07a';
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
+  private weaponPickup(type: WeaponType, x: number, y: number, bob: number): void {
+    const { g } = this;
+    g.fillStyle = '#100c16';
+    g.strokeStyle = WEAPON_COLOR;
+    g.lineWidth = 3;
+    g.fillRect(x - 26, y + bob - 15, 52, 30);
+    g.strokeRect(x - 26, y + bob - 15, 52, 30);
+    g.save();
+    g.translate(x - 20, y + bob);
+    drawWeapon(g, type);
+    g.restore();
+    g.font = '700 14px "Trebuchet MS", sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 4;
+    g.strokeStyle = '#100c16';
+    g.strokeText(PICKUP_LABEL[type as PickupType], x, y + 33);
+    g.fillStyle = WEAPON_COLOR;
+    g.fillText(PICKUP_LABEL[type as PickupType], x, y + 33);
+  }
+
+  private power(type: PickupType, x: number, y: number, time: number): void {
     const { g } = this;
     const bob = Math.sin(time / 300) * 3;
+    if (type in WEAPONS) { this.weaponPickup(type as WeaponType, x, y, bob); return; }
     disc(g, x, y + bob, 18);
     g.fillStyle = '#100c16';
     g.fill();
     g.lineWidth = 3;
-    g.strokeStyle = POWER_COLOR[type];
+    g.strokeStyle = pickupColor(type);
     g.stroke();
     g.beginPath();
     if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
@@ -290,4 +401,18 @@ export class Renderer {
 function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   g.beginPath();
   g.arc(x, y, r, 0, Math.PI * 2);
+}
+
+/** Draws a weapon pointing right from the origin, for hands and pickups alike. */
+function drawWeapon(g: CanvasRenderingContext2D, type: WeaponType): void {
+  const part = (color: string, x: number, y: number, w: number, h: number) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+  const light = '#f4eefb', dark = '#8f82a8';
+  switch (type) {
+    case 'pistol': part(light, 6, -5, 21, 10); break;
+    case 'mp': part(light, 6, -5, 24, 9); part(dark, 14, 4, 6, 9); part(dark, 30, -3, 5, 5); break;
+    case 'sniper': part(light, 4, -3, 38, 6); part(dark, 14, -9, 13, 5); break;
+    case 'rocket': part('#7f9a5a', 4, -8, 31, 16); part(dark, 33, -10, 5, 20); break;
+    case 'flame': part('#d9482f', 5, -7, 16, 14); part(light, 21, -3, 14, 6); part('#ffb03f', 35, -4, 4, 8); break;
+    case 'katana': part('#d9482f', 4, -3, 10, 6); part(dark, 14, -7, 3, 14); part(light, 17, -2, 24, 4); break;
+  }
 }

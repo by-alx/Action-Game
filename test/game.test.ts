@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ALL_WALLS, CRATES, POWER_SPOTS, SPAWNS } from '../src/shared/arena.ts';
+import { ALL_WALLS, CRATES, PICKUP_SPOTS, SPAWNS } from '../src/shared/arena.ts';
+import type { WeaponType } from '../src/shared/weapons.ts';
 import { DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
 import { Game } from '../src/server/game.ts';
@@ -20,7 +21,7 @@ const run = (game: Game, seconds: number) => { for (let i = 0; i < seconds / DT;
 
 test('spawns and power-up spots are open and reachable', () => {
   const field = flowField([SPAWNS[0]], blockedGrid(ALL_WALLS));
-  for (const s of [...SPAWNS, ...POWER_SPOTS]) {
+  for (const s of [...SPAWNS, ...PICKUP_SPOTS]) {
     assert.ok(!wallAt(s.x, s.y, PLAYER_R, ALL_WALLS), `${s.x},${s.y} is in a wall`);
     assert.ok(field[Math.floor(s.y / 40) * 40 + Math.floor(s.x / 40)] >= 0);
   }
@@ -28,7 +29,7 @@ test('spawns and power-up spots are open and reachable', () => {
 
 test('bullets reflect, keep their speed and never leave the arena', () => {
   for (let a = 0.05; a < Math.PI * 2; a += 0.13) {
-    const b = { x: 800, y: 260, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560 };
+    const b = { x: 800, y: 260, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, pierce: 0, inside: false };
     for (let i = 0; i < 600; i++) {
       stepBullet(b, ALL_WALLS);
       assert.ok(!wallAt(b.x, b.y, 5, ALL_WALLS));
@@ -51,7 +52,7 @@ test('five hits kill a player, who then respawns', () => {
 test('your own shot hurts you once it has bounced', () => {
   const game = started('deathmatch', [1]);
   place(game, 1, 300, 100);
-  game.players.get(1)!.hp = 1;
+  Object.assign(game.players.get(1)!, { hp: 1, bounce: 5 });
   game.input(1, idle(1, { fire: true, aim: Math.PI }));
   run(game, 1);
   assert.equal(game.players.get(1)!.deaths, 1);
@@ -60,7 +61,7 @@ test('your own shot hurts you once it has bounced', () => {
 
 test('co-op shots pass through teammates until they bounce', () => {
   const game = started('coop', [1, 2]);
-  place(game, 1, 300, 100);
+  place(game, 1, 300, 100).bounce = 5;
   place(game, 2, 200, 100);
   game.input(1, idle(1, { fire: true, aim: Math.PI }));
   run(game, 0.2);
@@ -163,8 +164,8 @@ test('later waves with a boss run without leaving bounds', () => {
   assert.ok(game.enemies.some((e) => e.type === 'boss'));
 });
 
-test('a normal shot bounces once, a boosted one four times', () => {
-  for (const [boost, expected] of [[0, 1], [10, 4]]) {
+test('shots only bounce with the power-up, then three times', () => {
+  for (const [boost, expected] of [[0, 0], [10, 3]]) {
     const game = started('deathmatch', [1]);
     place(game, 1, 800, 100).bounce = boost;
     game.input(1, idle(1, { fire: true, aim: -1.2 }));
@@ -172,7 +173,7 @@ test('a normal shot bounces once, a boosted one four times', () => {
     game.players.get(1)!.alive = false; // out of the way
     game.players.get(1)!.respawn = 99;
     run(game, 5.9);
-    assert.equal(game.snapshot().events.filter((e) => e.k === 'bounce').length, expected);
+    assert.equal(game.snapshot().events.filter((e) => e.k === 'bounce').length, expected + 1, 'plus the final impact');
   }
 });
 
@@ -182,8 +183,7 @@ test('a crate breaks after three hits, opens the way, and waits for space to gro
   const solid = () => wallAt(x, y, 5, game.walls) !== null;
   for (let hit = 0; hit < 3; hit++) {
     assert.ok(solid());
-    place(game, 1, x, y - 60).hp = 3; // its own ricochets hurt
-    game.players.get(1)!.fireCd = 0;
+    place(game, 1, x, y - 60);
     game.input(1, idle(hit + 1, { fire: true, aim: Math.PI / 2 }));
     run(game, 0.5);
   }
@@ -214,7 +214,7 @@ test('health still appears when nobody collects power-ups', () => {
   place(game, 1, 100, 100);
   run(game, 60);
   assert.equal(game.powers.filter((u) => u.type === 'health').length, 1);
-  assert.equal(game.powers.length, 4);
+  assert.equal(game.powers.length, 7);
 });
 
 test('clearing a wave removes every bullet at once, even from the last robot exploding', () => {
@@ -249,4 +249,103 @@ test('every hit from steady fire counts, but a triple shot hurts once', () => {
   burst.input(1, idle(1, { fire: true }));
   run(burst, 0.15);
   assert.equal(burst.players.get(2)!.hp, 4);
+});
+
+const arm = (game: Game, id: number, weapon: WeaponType) => Object.assign(game.players.get(id)!, { weapon, weaponLeft: 20 });
+/** Hold the trigger and count the seconds until player 2 dies. */
+function secondsToKill(weapon: WeaponType, gap: number): number {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 300, 100);
+  place(game, 2, 300 + gap, 100);
+  arm(game, 1, weapon);
+  for (let i = 1; i < 600; i++) {
+    game.input(1, idle(i, { fire: true }));
+    game.step();
+    if (!game.players.get(2)!.alive) return i * DT;
+  }
+  return Infinity;
+}
+
+test('a picked-up weapon lasts 20 seconds, then the pistol returns', () => {
+  const game = started('deathmatch', [1]);
+  const p = place(game, 1, 800, 260);
+  game.powers = [{ id: 99, type: 'sniper', x: 800, y: 260 }];
+  game.step();
+  assert.equal(p.weapon, 'sniper');
+  place(game, 1, 100, 100);
+  run(game, 19.8);
+  assert.equal(p.weapon, 'sniper');
+  run(game, 0.4);
+  assert.equal(p.weapon, 'pistol');
+});
+
+test('every weapon kills faster than the pistol within its range', () => {
+  const pistol = secondsToKill('pistol', 60);
+  for (const w of ['mp', 'sniper', 'flame', 'katana'] as const) {
+    const t = secondsToKill(w, 60);
+    assert.ok(t < pistol && t > 0.4, `${w} took ${t.toFixed(2)}s, pistol ${pistol.toFixed(2)}s`);
+  }
+  assert.ok(secondsToKill('rocket', 200) < pistol + 0.2);
+  assert.equal(secondsToKill('flame', 300), Infinity, 'flames are short range');
+  assert.equal(secondsToKill('katana', 150), Infinity, 'the katana is melee');
+});
+
+test('the sniper shoots through one wall but not two, and never out of the arena', () => {
+  // Posts at x 640-680 and 920-960, y 120-240.
+  for (const [from, target, hp] of [[600, 760, 2], [600, 1000, 5]]) {
+    const game = started('deathmatch', [1, 2]);
+    arm(game, 1, 'sniper');
+    place(game, 1, from, 150);
+    place(game, 2, target, 150);
+    game.input(1, idle(1, { fire: true }));
+    run(game, 0.8);
+    assert.equal(game.players.get(2)!.hp, hp);
+    assert.equal(game.bullets.length, 0);
+  }
+  const pistol = started('deathmatch', [1, 2]);
+  place(pistol, 1, 600, 150);
+  place(pistol, 2, 760, 150);
+  pistol.input(1, idle(1, { fire: true }));
+  run(pistol, 1);
+  assert.equal(pistol.players.get(2)!.hp, 5);
+});
+
+test('rockets splash everyone nearby, including the shooter, and walls give cover', () => {
+  const game = started('deathmatch', [1, 2, 3]);
+  arm(game, 1, 'rocket');
+  place(game, 1, 100, 100);
+  place(game, 2, 70, 160);
+  place(game, 3, 700, 180); // just beyond the post at 640-680
+  game.input(1, idle(1, { fire: true, aim: Math.PI }));
+  run(game, 0.3);
+  assert.ok(game.players.get(1)!.hp < 5, 'shooter');
+  assert.ok(game.players.get(2)!.hp < 5, 'bystander');
+  place(game, 1, 500, 180);
+  game.players.get(1)!.fireCd = 0;
+  game.input(1, idle(2, { fire: true }));
+  run(game, 0.6);
+  assert.equal(game.players.get(3)!.hp, 5, 'behind a wall');
+});
+
+test('a shield is not burnt off instantly by a flamethrower', () => {
+  const game = started('deathmatch', [1, 2]);
+  arm(game, 1, 'flame');
+  place(game, 1, 300, 100);
+  place(game, 2, 350, 100).shield = true;
+  for (let i = 1; i < 30; i++) { game.input(1, idle(i, { fire: true })); game.step(); }
+  assert.equal(game.players.get(2)!.shield, false);
+  assert.equal(game.players.get(2)!.hp, 5);
+});
+
+test('a katana spares teammates in co-op and cuts robots', () => {
+  const game = started('coop', [1, 2]);
+  arm(game, 1, 'katana');
+  place(game, 1, 300, 100);
+  place(game, 2, 350, 90);
+  game.spawnEnemy('grunt', { x: 350, y: 120 });
+  game.enemies[0].spawn = 0;
+  game.input(1, idle(1, { fire: true }));
+  game.step();
+  assert.equal(game.players.get(2)!.hp, 5);
+  assert.equal(game.players.get(1)!.score, 1);
 });

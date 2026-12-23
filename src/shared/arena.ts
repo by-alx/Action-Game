@@ -16,10 +16,14 @@ const quad = (x: number, y: number, w: number, h: number): Rect[] => [
   cells(x, ROWS - y - h, w, h), cells(COLS - x - w, ROWS - y - h, w, h),
 ];
 
-/** All walls sit on the cell grid; enemy pathfinding relies on that. */
-export const WALLS: Rect[] = [
+/** The outer walls, which nothing gets through. */
+export const BORDER: Rect[] = [
   cells(0, 0, COLS, 1), cells(0, ROWS - 1, COLS, 1),
   cells(0, 1, 1, ROWS - 2), cells(COLS - 1, 1, 1, ROWS - 2),
+];
+/** All walls sit on the cell grid; enemy pathfinding relies on that. */
+export const WALLS: Rect[] = [
+  ...BORDER,
   cells(18, 10, 4, 2),
   cells(13, 10, 1, 2), cells(26, 10, 1, 2),
   ...quad(7, 5, 5, 1), ...quad(7, 6, 1, 3), ...quad(16, 3, 1, 3),
@@ -41,7 +45,8 @@ export const SPAWNS: Vec[] = [
   { x: 800, y: 100 }, { x: 800, y: 780 }, { x: 100, y: 440 }, { x: 1500, y: 440 },
 ];
 
-export const POWER_SPOTS: Vec[] = [
+export const PICKUP_SPOTS: Vec[] = [
   { x: 800, y: 260 }, { x: 800, y: 620 }, { x: 400, y: 440 }, { x: 1200, y: 440 },
   { x: 390, y: 290 }, { x: 1210, y: 290 }, { x: 390, y: 590 }, { x: 1210, y: 590 },
+  { x: 300, y: 440 }, { x: 1300, y: 440 }, { x: 620, y: 440 }, { x: 980, y: 440 },
 ];
