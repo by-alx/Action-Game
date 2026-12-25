@@ -2,6 +2,7 @@ import { ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, WALLS, crateRect, t
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
+import { Effects } from './effects.ts';
 import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawPickup, drawWeapon, pickupColor } from './icons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
@@ -17,6 +18,7 @@ interface Zap { path: [number, number][]; life: number }
 const ZAP_SECONDS = 0.2;
 const SWING_SECONDS = 0.16;
 const BLAST_SECONDS = 0.35;
+const SHAKE = 1.5;
 
 export class Renderer {
   private readonly canvas: HTMLCanvasElement;
@@ -27,6 +29,7 @@ export class Renderer {
   private zaps: Zap[] = [];
   private trails = new Map<number, { x: number; y: number }[]>();
   private shake = 0;
+  private readonly fx: Effects;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private scale = 1;
   private ox = 0;
@@ -35,9 +38,10 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d')!;
+    this.fx = new Effects(this.g);
   }
 
-  reset(): void { this.particles = []; this.swings = []; this.blasts = []; this.zaps = []; this.trails.clear(); this.shake = 0; }
+  reset(): void { this.particles = []; this.swings = []; this.blasts = []; this.zaps = []; this.trails.clear(); this.shake = 0; this.fx.reset(); }
 
   toArena(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
@@ -45,6 +49,7 @@ export class Renderer {
   }
 
   effect(e: GameEvent, colorOf: (id: number) => string, me: number): void {
+    this.fx.event(e, colorOf);
     switch (e.k) {
       case 'bounce': this.burst(e.x, e.y, 5, 130, '#f4eefb', 2); break;
       case 'hit': this.burst(e.x, e.y, 9, 190, e.v === ROBOT ? ROBOT_COLOR : colorOf(e.v), 3); if (e.v === me) this.shake = Math.max(this.shake, 3 + e.damage * 6); break;
@@ -80,24 +85,26 @@ export class Renderer {
     this.ox = (w - ARENA_W * this.scale) / 2;
     this.oy = (h - ARENA_H * this.scale) / 2;
     this.shake *= Math.exp(-dt * 9);
-    const wobble = this.calm.matches ? 0 : this.shake;
+    const wobble = this.calm.matches ? 0 : this.shake * SHAKE;
     const s = this.scale * dpr;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(s, 0, 0, s,
       this.ox * dpr + (Math.random() - 0.5) * wobble * s, this.oy * dpr + (Math.random() - 0.5) * wobble * s);
 
-    this.arena();
+    this.arena(dt);
     BRICKS.forEach((c, i) => this.brick(c, (world ? world.bricks[i] : BRICK_HP) / BRICK_HP));
     for (const [, x, y, hp] of world?.crates ?? []) this.crate(crateRect({ x, y }), hp / CRATE_HP);
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
+      this.fx.below(world, colorOf, dt);
       for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
       const mine = world.players.find((p) => p.id === me && p.alive);
       if (mine) this.aimLine(mine, colorOf(me), walls);
       for (const e of world.enemies) this.enemy(e, colorOf(e[6]), world);
       for (const p of world.players) if (p.alive) this.player(p, colorOf(p.id), info.get(p.id)?.name ?? '', p.id === me, dashCd, world.time);
       this.bullets(world, colorOf);
+      this.fx.above(world, colorOf, dt);
     }
     this.drawBlasts(dt);
     this.drawZaps(dt);
@@ -105,12 +112,13 @@ export class Renderer {
     this.swings = this.swings.filter((s) => (s.life -= dt) > 0);
   }
 
-  private arena(): void {
+  private arena(dt: number): void {
     const { g } = this;
     g.fillStyle = '#1b1525';
     g.fillRect(0, 0, ARENA_W, ARENA_H);
     g.fillStyle = '#2b223a';
     for (let x = 2; x < ARENA_W / CELL - 1; x++) for (let y = 2; y < ARENA_H / CELL - 1; y++) g.fillRect(x * CELL - 1, y * CELL - 1, 2, 2);
+    this.fx.ground(dt);
     // Outline first, fill second: the outline then only shows on a wall's outer edge.
     g.strokeStyle = '#a08cc4';
     g.lineWidth = 6;
