@@ -652,3 +652,29 @@ test('wild robots go for allies too', () => {
   run(game, 3);
   assert.ok(allies[0].hp < 4);
 });
+
+test('a co-op rocket hurts the shooter and wild robots, but no teammates or allies', () => {
+  const game = started('coop', [1, 2]);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  const allies = [...giveAllies(game, 1), ...giveAllies(game, 2)];
+  assert.equal(allies.length, 4);
+  allies.forEach((e, i) => Object.assign(e, { x: 80, y: 60 + i * 40, cooldown: 99, speed: 0 }));
+  place(game, 1, 100, 100);
+  place(game, 2, 130, 100);
+  game.spawnEnemy('splitter', { x: 180, y: 100 });
+  const wild = game.enemies.at(-1)!;
+  Object.assign(wild, { spawn: 0, hp: 50, speed: 0, ram: 99 });
+  for (const p of game.players.values()) Object.assign(p, { safe: 0, immune: 0, hp: 5 });
+  arm(game, 1, 'rocket');
+  game.input(1, idle(1, { fire: true }));
+  let blast = false;
+  for (let i = 0; i < 30 && !blast; i++) {
+    game.step();
+    blast = game.snapshot().events.some((e) => e.k === 'blast');
+  }
+  assert.ok(blast);
+  assert.ok(game.players.get(1)!.hp < 5, 'shooter');
+  assert.equal(game.players.get(2)!.hp, 5, 'teammate');
+  assert.deepEqual(allies.map((e) => e.hp), [4, 4, 4, 4]);
+  assert.ok(wild.hp <= 47, 'wild robot');
+});

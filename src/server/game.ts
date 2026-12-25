@@ -289,7 +289,7 @@ export class Game {
     this.damageWalls((at) => inArc(at, 0), damage);
   }
 
-  /** Splash damage: hurts everyone nearby, the shooter and teammates included. Walls give cover. */
+  /** Splash damage: hurts every enemy nearby and the shooter, but no teammates or allied robots. Walls give cover. */
   private explode(b: Bullet): void {
     this.events.push({ k: 'blast', x: Math.round(b.x), y: Math.round(b.y) });
     const damageAt = (at: Vec, r: number) => {
@@ -298,8 +298,9 @@ export class Game {
       return gap < BLAST_RADIUS / 3 ? b.damage : gap < (BLAST_RADIUS * 2) / 3 ? b.damage - 1 : b.damage - 2;
     };
     // Work everything out before walls break, so they still count as cover.
-    const players = [...this.players.values()].filter((p) => p.alive).map((p) => ({ p, damage: damageAt(p, PLAYER_R) }));
-    const enemies = this.enemies.map((e) => ({ e, damage: damageAt(e, e.r) }));
+    const players = [...this.players.values()].filter((p) => p.alive && (p.id === b.owner || this.hostile(b.owner, p.id)))
+      .map((p) => ({ p, damage: damageAt(p, PLAYER_R) }));
+    const enemies = this.enemies.filter((e) => this.hostile(b.owner, e.owner)).map((e) => ({ e, damage: damageAt(e, e.r) }));
     for (const { p, damage } of players) {
       this.bulletHurts(b, p, damage);
     }

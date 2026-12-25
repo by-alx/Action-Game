@@ -18,7 +18,7 @@ const WEAPON_TEXT: Record<WeaponType, [stats: string, text: string]> = {
   sniper: [`${WEAPONS.sniper.damage} damage, ${rate('sniper')} shots/s`,
     'Goes through one wall and one enemy, and also hits whoever is behind.'],
   rocket: [`Up to ${WEAPONS.rocket.damage} damage, ${rate('rocket')} shots/s`,
-    'The blast hurts everyone nearby, including you and teammates. Walls give cover.'],
+    'The blast hurts every enemy nearby, but also you. Walls give cover.'],
   flame: [`${WEAPONS.flame.damage} damage per flame, continuous`, 'Burns anything close by. Short range.'],
   katana: [`${WEAPONS.katana.damage} damage, ${rate('katana')} swings/s`, 'Hits everything in front of you at arm’s length.'],
 };

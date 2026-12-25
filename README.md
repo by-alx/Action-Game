@@ -14,7 +14,7 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 | Pistol | 1 damage, no time limit |
 | MP | Fires four times as fast, 0.5 damage a hit |
 | Sniper rifle | 3 damage, passes through one wall and one enemy |
-| Rocket launcher | 1 to 3 splash damage to everyone nearby, including you and teammates |
+| Rocket launcher | 1 to 3 splash damage to every enemy nearby, and to you |
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
 
@@ -32,7 +32,7 @@ Crates can also hold a bonus. They last 10 seconds unless noted and can be combi
 | Shield | Blocks the next hit, however long that takes |
 | Robot allies | Two robots appear somewhere on the map and fight for you for 20 seconds. Their kills give you points |
 
-Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
+Health lies in the open. Your shots never hurt co-op teammates or allied robots. Only your own rockets can hurt you. Brick walls can be destroyed and grow back after 20 seconds.
 
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
