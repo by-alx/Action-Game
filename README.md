@@ -14,6 +14,7 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 | Pistol | 1 damage, no time limit |
 | MP | Fires four times as fast, 0.5 damage a hit |
 | Sniper rifle | 3 damage, passes through one wall and one enemy |
+| Bow | Hold to draw, release to shoot: 0.5 to 3 damage, full power after 0.8 seconds |
 | Rocket launcher | 1 to 3 splash damage to every enemy nearby, and to you |
 | Flamethrower | Heavy damage at short range |
 | Katana | 2 damage to everything in front of you |
@@ -23,7 +24,7 @@ Crates can also hold a bonus. They last 10 seconds unless noted and can be combi
 | Bonus | Effect |
 |---|---|
 | Triple shot | Three shots at once, for every gun but not the katana |
-| Bouncing shots | Three bounces, for the pistol, MP and sniper rifle |
+| Bouncing shots | Three bounces, for everything but rockets and flames |
 | Speed | 40% faster |
 | Double dash | A second dash with its own cooldown |
 | Chain lightning | Hits jump to up to three more enemies nearby for half the damage |

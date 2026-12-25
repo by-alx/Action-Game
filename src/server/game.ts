@@ -13,8 +13,8 @@ import {
   ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
-  BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS, WEAPON_PICKUPS,
-  WEAPON_SECONDS, WEAPON_TYPES, type WeaponType,
+  BLAST_RADIUS, BOW_DRAW_SECONDS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS,
+  WEAPON_PICKUPS, WEAPON_SECONDS, WEAPON_TYPES, arrow, type WeaponType,
 } from '../shared/weapons.ts';
 import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 
@@ -41,6 +41,8 @@ interface Player extends Mover {
   id: number; aim: number; hp: number; alive: boolean; respawn: number;
   safe: number; immune: number; fireCd: number;
   weapon: WeaponType; weaponLeft: number;
+  /** How far the bow is drawn, 0 to 1. */
+  draw: number;
   shield: boolean; triple: number; bounce: number; shock: number; vampire: number; berserk: number;
   score: number; deaths: number;
   queue: Input[]; budget: number; ack: number;
@@ -133,7 +135,7 @@ export class Game {
   addPlayer(id: number, waiting = false): void {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
-      safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, shield: false, triple: 0, bounce: 0,
+      safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, draw: 0, shield: false, triple: 0, bounce: 0,
       shock: 0, vampire: 0, berserk: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
@@ -195,7 +197,7 @@ export class Game {
         safe: p.safe > 0, shield: p.shield, triple: round(p.triple), bounce: round(p.bounce), speed: round(p.speed), doubleDash: round(p.doubleDash),
         shock: round(p.shock), vampire: round(p.vampire), berserk: round(p.berserk),
         score: p.score, respawn: this.mode === 'coop' ? 0 : round(p.respawn),
-        weapon: p.weapon, weaponLeft: round(p.weaponLeft),
+        weapon: p.weapon, weaponLeft: round(p.weaponLeft), draw: round(p.draw),
       })),
       bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, WEAPON_TYPES.indexOf(b.weapon)]),
       enemies: this.enemies.map((e) =>
@@ -226,6 +228,7 @@ export class Game {
     for (const b of ['triple', 'bounce', 'shock', 'vampire', 'berserk'] as const) p[b] = Math.max(0, p[b] - DT);
     p.weaponLeft = Math.max(0, p.weaponLeft - DT);
     if (p.weaponLeft === 0) p.weapon = 'pistol';
+    if (p.weapon !== 'bow') p.draw = 0;
 
     if (!p.alive && this.mode === 'deathmatch') {
       p.respawn -= DT;
@@ -243,7 +246,19 @@ export class Game {
         p.safe = Math.max(p.safe, p.dashT + DT);
         this.events.push({ k: 'dash', x: round(p.x), y: round(p.y), by: p.id });
       }
-      if (input.fire && p.fireCd === 0 && this.countdown === 0) this.fire(p);
+      if (this.countdown > 0) continue;
+      if (p.weapon === 'bow') this.drawBow(p, input.fire);
+      else if (input.fire && p.fireCd === 0) this.fire(p);
+    }
+  }
+
+  /** Holding fire draws the bow, letting go shoots. */
+  private drawBow(p: Player, held: boolean): void {
+    if (held) {
+      if (p.fireCd === 0) p.draw = Math.min(1, p.draw + DT / BOW_DRAW_SECONDS);
+    } else if (p.draw > 0) {
+      this.fire(p);
+      p.draw = 0;
     }
   }
 
@@ -255,9 +270,11 @@ export class Game {
     if (p.weapon === 'katana') { this.swing(p); return; }
     const angles = p.triple > 0 ? [-w.fan, 0, w.fan] : [0];
     const dealt: Dealt = new Map();
+    const { damage, speed } = p.weapon === 'bow' ? arrow(p.draw) : w;
     for (const a of angles) {
       const angle = p.aim + a + (this.random() * 2 - 1) * w.spread;
-      this.shoot(p, angle, w.speed, p.id, w.bounces && p.bounce > 0 ? BOUNCES_BOOSTED : 0, p.weapon, dealt);
+      this.shoot(p, angle, speed, p.id, w.bounces && p.bounce > 0 ? BOUNCES_BOOSTED : 0, p.weapon, dealt);
+      this.bullets.at(-1)!.damage = damage;
     }
   }
 
@@ -353,6 +370,7 @@ export class Game {
     for (const b of TIMED) p[b] = 0;
     p.weaponLeft = 0;
     p.weapon = 'pistol';
+    p.draw = 0;
     if (this.mode === 'deathmatch') {
       if (attacker === p) p.score--;
       else if (attacker) {

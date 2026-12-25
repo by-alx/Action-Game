@@ -5,7 +5,7 @@ import {
 import { SPEED_BOOST } from '../shared/physics.ts';
 import type { PickupType, PowerType } from '../shared/protocol.ts';
 import {
-  PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType,
+  BOW_DRAW_SECONDS, BOW_MIN_DAMAGE, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType,
 } from '../shared/weapons.ts';
 import { PICKUP_LABEL, drawPickup } from './icons.ts';
 
@@ -17,6 +17,7 @@ const WEAPON_TEXT: Record<WeaponType, [stats: string, text: string]> = {
   mp: [`${WEAPONS.mp.damage} damage, ${rate('mp')} shots/s`, 'Fast but slightly inaccurate.'],
   sniper: [`${WEAPONS.sniper.damage} damage, ${rate('sniper')} shots/s`,
     'Goes through one wall and one enemy, and also hits whoever is behind.'],
+  bow: [`${BOW_MIN_DAMAGE} to ${WEAPONS.bow.damage} damage`, `Hold to draw, release to shoot. Full power after ${BOW_DRAW_SECONDS} seconds.`],
   rocket: [`Up to ${WEAPONS.rocket.damage} damage, ${rate('rocket')} shots/s`,
     'The blast hurts every enemy nearby, but also you. Walls give cover.'],
   flame: [`${WEAPONS.flame.damage} damage per flame, continuous`, 'Burns anything close by. Short range.'],
@@ -25,7 +26,7 @@ const WEAPON_TEXT: Record<WeaponType, [stats: string, text: string]> = {
 
 const BONUS_TEXT: Record<PowerType, string> = {
   triple: 'Three shots at once. Works with every weapon except the katana.',
-  bounce: `Shots bounce off walls ${BOUNCES_BOOSTED} times. For the pistol, MP and sniper rifle.`,
+  bounce: `Shots bounce off walls ${BOUNCES_BOOSTED} times. Not for rockets and flames.`,
   speed: `You move ${percent(SPEED_BOOST - 1)} faster.`,
   doubleDash: 'A second dash with its own cooldown. Tap twice for one long dash.',
   shock: `Hits jump to up to ${SHOCK_JUMPS} more enemies nearby for ${percent(SHOCK_SHARE)} of the damage.`,

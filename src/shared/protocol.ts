@@ -40,6 +40,8 @@ export interface PlayerSnap {
   safe: boolean; shield: boolean; triple: number; bounce: number; speed: number; doubleDash: number;
   shock: number; vampire: number; berserk: number; score: number; respawn: number;
   weapon: WeaponType; weaponLeft: number;
+  /** How far the bow is drawn, 0 to 1. */
+  draw: number;
 }
 /** [id, x, y, owner id, index in WEAPON_TYPES] */
 export type BulletSnap = [number, number, number, number, number];

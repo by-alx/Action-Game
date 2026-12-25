@@ -232,7 +232,7 @@ function updateHud(w: WorldSnap): void {
   const mine = w.players.find((p) => p.id === me);
   const allies = Math.max(0, ...w.enemies.filter((e) => e[6] === me).map((e) => e[7]));
   const active = mine ? [
-    mine.weapon !== 'pistol' && `${WEAPONS[mine.weapon].label} ${Math.ceil(mine.weaponLeft)}s`,
+    mine.weapon !== 'pistol' && `${WEAPONS[mine.weapon].label} ${Math.ceil(mine.weaponLeft)}s${mine.weapon === 'bow' ? ' (hold, then release)' : ''}`,
     mine.shield && 'Shield',
     mine.triple > 0 && `Triple shot ${Math.ceil(mine.triple)}s`,
     mine.speed > 0 && `Speed ${Math.ceil(mine.speed)}s`,

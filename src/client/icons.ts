@@ -4,7 +4,7 @@ import { WEAPONS, type WeaponType } from '../shared/weapons.ts';
 export const PICKUP_LABEL: Record<PickupType, string> = {
   triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash',
   shock: 'Chain lightning', vampire: 'Vampire', berserk: 'Berserk', allies: 'Robot allies', health: 'Health',
-  mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
+  mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, bow: WEAPONS.bow.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
 };
 export const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0',
   shock: '#dbe4ff', vampire: '#e0447c', berserk: '#ff5a36', allies: '#c6f04a', health: '#7dff8a' };
@@ -25,7 +25,7 @@ export function drawPickup(g: CanvasRenderingContext2D, type: PickupType | 'pist
     g.fillRect(x - 26, y - 15, 52, 30);
     g.strokeRect(x - 26, y - 15, 52, 30);
     g.save();
-    g.translate(x - (type === 'pistol' ? 16 : 20), y);
+    g.translate(x - (type === 'pistol' ? 16 : type === 'bow' ? 43 : 20), y);
     drawWeapon(g, type as WeaponType);
     g.restore();
     return;
@@ -50,14 +50,34 @@ export function drawPickup(g: CanvasRenderingContext2D, type: PickupType | 'pist
   g.stroke();
 }
 
-/** Draws a weapon pointing right from the origin, for hands and pickups alike. */
-export function drawWeapon(g: CanvasRenderingContext2D, type: WeaponType): void {
+/** An arrow pointing right, with its tip just ahead of the origin. */
+export function drawArrow(g: CanvasRenderingContext2D, color: string): void {
+  g.fillStyle = '#c98a4b';
+  g.fillRect(-20, -1.25, 20, 2.5);
+  g.fillStyle = color;
+  g.beginPath(); g.moveTo(5, 0); g.lineTo(-4, -4.5); g.lineTo(-4, 4.5); g.fill();
+  g.beginPath(); g.moveTo(-14, 0); g.lineTo(-22, -5); g.lineTo(-19, 0); g.lineTo(-22, 5); g.fill();
+}
+
+/** Draws a weapon pointing right from the origin, for hands and pickups alike. `draw` pulls the bow's string back, 0 to 1. */
+export function drawWeapon(g: CanvasRenderingContext2D, type: WeaponType, draw = 0): void {
   const part = (color: string, x: number, y: number, w: number, h: number) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
   const light = '#f4eefb', dark = '#8f82a8';
   switch (type) {
     case 'pistol': part(light, 6, -5, 21, 10); break;
     case 'mp': part(light, 6, -5, 24, 9); part(dark, 14, 4, 6, 9); part(dark, 30, -3, 5, 5); break;
     case 'sniper': part(light, 4, -3, 38, 6); part(dark, 14, -9, 13, 5); break;
+    case 'bow': {
+      const pull = 33 - draw * 14;
+      g.lineWidth = 1.5;
+      g.strokeStyle = light;
+      g.beginPath(); g.moveTo(33, -15); g.lineTo(pull, 0); g.lineTo(33, 15); g.stroke();
+      g.lineWidth = 4;
+      g.strokeStyle = '#c98a4b';
+      g.beginPath(); g.arc(27, 0, 16, -1.2, 1.2); g.stroke();
+      g.save(); g.translate(pull + 20, 0); drawArrow(g, light); g.restore();
+      break;
+    }
     case 'rocket': part('#7f9a5a', 4, -8, 31, 16); part(dark, 33, -10, 5, 20); break;
     case 'flame': part('#d9482f', 5, -7, 16, 14); part(light, 21, -3, 14, 6); part('#ffb03f', 35, -4, 4, 8); break;
     case 'katana': part('#d9482f', 4, -3, 10, 6); part(dark, 14, -7, 3, 14); part(light, 17, -2, 24, 4); break;

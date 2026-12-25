@@ -678,3 +678,36 @@ test('a co-op rocket hurts the shooter and wild robots, but no teammates or alli
   assert.deepEqual(allies.map((e) => e.hp), [4, 4, 4, 4]);
   assert.ok(wild.hp <= 47, 'wild robot');
 });
+
+test('the bow shoots on release, and a longer draw hits harder and flies faster', () => {
+  const shot = (seconds: number) => {
+    const game = started('deathmatch', [1, 2]);
+    place(game, 1, 300, 100);
+    place(game, 2, 500, 100);
+    arm(game, 1, 'bow');
+    let seq = 0;
+    for (let i = 0; i < Math.round(seconds / DT); i++) { game.input(1, idle(++seq, { fire: true })); game.step(); }
+    assert.equal(game.bullets.length, 0, 'nothing flies while drawing');
+    game.input(1, idle(++seq));
+    game.step();
+    assert.equal(game.bullets.length, 1);
+    const speed = game.bullets[0].vx;
+    for (let i = 0; i < 40; i++) { game.input(1, idle(++seq)); game.step(); }
+    return { damage: 5 - game.players.get(2)!.hp, speed };
+  };
+  const [tap, half, full, held] = [0.02, 0.5, 0.85, 3].map(shot);
+  assert.deepEqual([tap.damage, half.damage, full.damage, held.damage], [0.5, 2, 3, 3]);
+  assert.ok(tap.speed < half.speed && half.speed < full.speed && full.speed === held.speed);
+});
+
+test('a drawn bow is lost with the weapon or on death', () => {
+  const game = started('deathmatch', [1]);
+  place(game, 1, 300, 100);
+  arm(game, 1, 'bow').weaponLeft = 0.5;
+  let seq = 0;
+  for (let i = 0; i < 28; i++) { game.input(1, idle(++seq, { fire: true })); game.step(); }
+  assert.ok(game.players.get(1)!.draw > 0.5);
+  for (let i = 0; i < 10; i++) { game.input(1, idle(++seq)); if (i === 0) game.players.get(1)!.weaponLeft = 0; game.step(); }
+  assert.equal(game.players.get(1)!.draw, 0);
+  assert.equal(game.bullets.length, 0);
+});

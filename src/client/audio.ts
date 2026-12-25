@@ -34,6 +34,7 @@ export const shotSounds: Record<WeaponType, () => void> = {
   pistol: () => tone('square', 620, 160, 0.09, 0.035),
   mp: () => tone('square', 780, 260, 0.05, 0.025),
   sniper: () => { tone('sawtooth', 1500, 90, 0.28, 0.08); tone('square', 240, 50, 0.2, 0.05); },
+  bow: () => { tone('triangle', 420, 130, 0.12, 0.12); tone('sine', 1300, 700, 0.16, 0.03); },
   rocket: () => tone('sawtooth', 130, 330, 0.35, 0.06),
   flame: () => tone('sawtooth', 90 + Math.random() * 60, 60, 0.09, 0.03),
   katana: () => tone('sine', 1700, 480, 0.13, 0.07),

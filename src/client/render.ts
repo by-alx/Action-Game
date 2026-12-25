@@ -3,7 +3,7 @@ import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics
 import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
 import { Effects } from './effects.ts';
-import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawPickup, drawWeapon, pickupColor } from './icons.ts';
+import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawArrow, drawPickup, drawWeapon, pickupColor } from './icons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
@@ -209,7 +209,7 @@ export class Renderer {
     g.save();
     g.translate(p.x, p.y);
     g.rotate(p.aim);
-    drawWeapon(g, p.weapon);
+    drawWeapon(g, p.weapon, p.draw);
     g.restore();
     this.swing(p, color);
     disc(g, p.x, p.y, PLAYER_R);
@@ -319,6 +319,17 @@ export class Renderer {
         g.stroke();
       }
       g.globalAlpha = 1;
+      if (weapon === 'bow') {
+        const from = trail.at(-2);
+        if (!from) continue;
+        g.save();
+        g.translate(x, y);
+        g.rotate(Math.atan2(y - from.y, x - from.x));
+        g.scale(1.25, 1.25);
+        drawArrow(g, color);
+        g.restore();
+        continue;
+      }
       if (weapon === 'rocket') {
         const from = trail[0];
         g.save();

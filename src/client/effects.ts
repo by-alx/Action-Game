@@ -77,7 +77,7 @@ export class Effects {
   event(e: GameEvent, colorOf: (id: number) => string): void {
     switch (e.k) {
       case 'fire': {
-        if (e.w === 'flame' || e.w === 'katana') break;
+        if (e.w === 'flame' || e.w === 'katana' || e.w === 'bow') break;
         const size = { pistol: 19, mp: 14, sniper: 33, rocket: 33 }[e.w];
         const reach = e.w === 'sniper' ? 42 : e.w === 'rocket' ? 38 : 28;
         const x = e.x + Math.cos(e.aim) * reach, y = e.y + Math.sin(e.aim) * reach;
@@ -237,7 +237,8 @@ export class Effects {
       const weapon = WEAPON_TYPES[kind], color = colorOf(owner), was = this.before.get(id);
       now.set(id, [x, y]);
       if (weapon === 'sniper' && was) this.tracers.push({ ax: was[0], ay: was[1], bx: x, by: y, life: TRACER, color });
-      if (weapon === 'flame') this.glow(x, y, 48, '#ff7a2a', 0.2);
+      if (weapon === 'bow') this.glow(x, y, 30, color, 0.4);
+      else if (weapon === 'flame') this.glow(x, y, 48, '#ff7a2a', 0.2);
       else if (weapon === 'rocket') this.glow(x, y, 75, '#ff9a3f', 0.6);
       else this.glow(x, y, weapon === 'mp' ? 25 : 37, color, 0.6);
     }
@@ -253,6 +254,11 @@ export class Effects {
         g.lineWidth = width * left;
         g.beginPath(); g.moveTo(t.ax, t.ay); g.lineTo(t.bx, t.by); g.stroke();
       }
+    }
+
+    // A fully drawn bow glints at the tip: time to let go.
+    for (const p of world.players) {
+      if (p.alive && p.draw === 1) this.glow(p.x + Math.cos(p.aim) * 43, p.y + Math.sin(p.aim) * 43, 20 + 5 * Math.sin(world.time / 60), '#fff0c2', 0.9);
     }
 
     this.muzzles = this.muzzles.filter((m) => (m.life -= dt) > 0);
