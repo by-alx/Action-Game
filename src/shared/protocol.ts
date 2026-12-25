@@ -8,6 +8,7 @@ export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' 
 export type PickupType = PowerType | Exclude<WeaponType, 'pistol'>;
 
 export const MAX_PLAYERS = 8;
+export const MAX_SPECTATORS = 8;
 export const ROOM_CODE = /^[A-Z0-9]{4,8}$/;
 export const NAME_MAX = 14;
 
@@ -62,14 +63,15 @@ export interface WorldSnap {
   events: GameEvent[];
 }
 
-export interface PlayerInfo { id: number; name: string; color: number }
+export interface PlayerInfo { id: number; name: string; color: number; spectator: boolean }
 export interface Result { id: number; score: number; deaths: number }
 
 /** Inputs travel as [seq, mx, my, dash, fire, aim]. */
 export type InputTuple = [number, number, number, 0 | 1, 0 | 1, number];
 
 export type ClientMsg =
-  | { t: 'join'; room: string; name: string }
+  | { t: 'join'; room: string; name: string; spectate: boolean }
+  | { t: 'spectate'; on: boolean }
   | { t: 'in'; i: InputTuple[] }
   | { t: 'mode'; mode: Mode }
   | { t: 'start' }

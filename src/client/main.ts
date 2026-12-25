@@ -1,7 +1,7 @@
 import { crateRect, solidWalls } from '../shared/arena.ts';
 import { DT } from '../shared/physics.ts';
 import {
-  ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
+  MAX_PLAYERS, ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
 } from '../shared/protocol.ts';
 import { WEAPONS } from '../shared/weapons.ts';
 import { isMuted, shotSounds, sounds, toggleMute, unlockAudio } from './audio.ts';
@@ -22,6 +22,10 @@ let world = new Interpolator();
 let self = new Predictor();
 let latest: WorldSnap | null = null;
 let joined = false;
+/** What you asked for last, so a reconnect restores it. */
+let wantSpectate = false;
+let spectating = false;
+let confirmUntil = 0;
 let waveShownUntil = 0;
 
 const roomFromUrl = () => location.hash.slice(1).toUpperCase();
@@ -34,7 +38,7 @@ const colorOf = (id: number) => COLORS[info.get(id)?.color ?? 6];
 function connect(): void {
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = socket;
-  socket.onopen = () => send({ t: 'join', room: roomFromUrl(), name: nameInput.value });
+  socket.onopen = () => send({ t: 'join', room: roomFromUrl(), name: nameInput.value, spectate: wantSpectate });
   socket.onmessage = (e) => receive(JSON.parse(e.data));
   socket.onclose = () => {
     room = null;
@@ -44,7 +48,7 @@ function connect(): void {
       setTimeout(connect, 1500);
     } else {
       if (!$('join-error').textContent) $('join-error').textContent = 'Could not reach the server. Try again.';
-      $<HTMLButtonElement>('join-button').disabled = false;
+      setJoinDisabled(false);
     }
     showScreens();
   };
@@ -83,6 +87,16 @@ function receive(msg: ServerMsg): void {
     } else if (msg.phase !== 'playing') setBanner('');
     room = msg;
     info = new Map(msg.players.map((p) => [p.id, p]));
+    const nowSpectating = info.get(me)?.spectator ?? false;
+    if (nowSpectating !== spectating) {
+      spectating = nowSpectating;
+      confirmUntil = 0;
+      releaseAll();
+      // The server counts inputs from zero again for a returning player.
+      const { walls } = self;
+      self = new Predictor();
+      self.walls = walls;
+    }
     showScreens();
   }
 }
@@ -130,7 +144,8 @@ function feed(text: string): void {
 function showScreens(): void {
   const phase = room?.phase;
   const playing = phase === 'playing';
-  document.body.classList.toggle('playing', playing);
+  document.body.classList.toggle('playing', playing && !spectating);
+  showSpectate();
   $('join').hidden = joined;
   $('hud').hidden = !playing;
   $('lobby').hidden = !room || playing;
@@ -142,18 +157,42 @@ function showScreens(): void {
   $('start').hidden = !host;
   $('start').textContent = phase === 'results' ? 'Play again' : 'Start';
   $('back').hidden = !host || phase !== 'results';
-  $('waiting').hidden = host;
+  const players = room.players.filter((p) => !p.spectator).length;
+  $<HTMLButtonElement>('start').disabled = players === 0;
+  $('waiting').hidden = host && players > 0;
+  $('waiting').textContent = players === 0 ? 'Someone has to play. Join in to start.' : 'Waiting for the host to start.';
 
   $('members').replaceChildren(...room.players.map((p) => {
     const li = el('li');
-    li.append(dot(p.id), el('span', p.name));
-    const tags = [p.id === me && 'you', p.id === room!.host && 'host'].filter(Boolean).join(', ');
+    if (!p.spectator) li.append(dot(p.id));
+    li.append(el('span', p.name));
+    const tags = [p.id === me && 'you', p.id === room!.host && 'host', p.spectator && 'watching'].filter(Boolean).join(', ');
     if (tags) li.append(el('small', tags));
     return li;
   }));
   $<HTMLFieldSetElement>('modes').disabled = !host;
   for (const radio of document.querySelectorAll<HTMLInputElement>('#modes input')) radio.checked = radio.value === room.mode;
   if (phase === 'results') showResults();
+}
+
+function showSpectate(): void {
+  const full = !!room && room.players.filter((p) => !p.spectator).length >= MAX_PLAYERS;
+  for (const id of ['spectate', 'lobby-spectate']) {
+    const button = $<HTMLButtonElement>(id);
+    button.disabled = spectating && full;
+    button.textContent = spectating ? (full ? 'Game is full' : 'Join in') : 'Watch instead';
+  }
+  if (confirmUntil) $('spectate').textContent = 'Lose points and watch?';
+}
+
+function setSpectate(on: boolean): void {
+  wantSpectate = on;
+  send({ t: 'spectate', on });
+}
+
+function setJoinDisabled(disabled: boolean): void {
+  $<HTMLButtonElement>('join-button').disabled = disabled;
+  $<HTMLButtonElement>('join-spectate').disabled = disabled;
 }
 
 function showResults(): void {
@@ -198,7 +237,8 @@ function updateHud(w: WorldSnap): void {
     mine.berserk > 0 && `Berserk ${Math.ceil(mine.berserk)}s`,
     mine.bounce > 0 && `Bouncing shots ${Math.ceil(mine.bounce)}s`,
   ].filter(Boolean) : [];
-  setText('powers', active.join('  ·  '));
+  setText('powers', spectating ? 'You’re watching' : active.join('  ·  '));
+  if (confirmUntil && performance.now() > confirmUntil) { confirmUntil = 0; showSpectate(); }
 
   if (w.countdown > 0) setBanner(String(Math.ceil(w.countdown)));
   else if (mine && !mine.alive) setBanner(coop ? 'You’re down. Back next wave.' : `Back in ${Math.ceil(mine.respawn)}`);
@@ -217,7 +257,8 @@ function frame(now: number): void {
   last = now;
   let view: WorldSnap | null = null;
 
-  if (room?.phase === 'playing' && latest) {
+  if (room?.phase === 'playing' && latest && spectating) view = world.sample(now);
+  else if (room?.phase === 'playing' && latest) {
     const at = self.position(owed / DT, 0);
     const target = renderer.toArena(mouse.x, mouse.y);
     const aim = Math.atan2(target.y - at.y, target.x - at.x);
@@ -246,18 +287,22 @@ function frame(now: number): void {
 function showMute(): void { $('mute').textContent = isMuted() ? 'Sound off' : 'Sound on'; }
 
 try { nameInput.value = localStorage.getItem('ricochet-name') ?? ''; } catch { /* storage blocked */ }
-if (ROOM_CODE.test(roomFromUrl())) $('join-button').textContent = 'Join game';
+if (ROOM_CODE.test(roomFromUrl())) {
+  $('join-button').textContent = 'Join game';
+  $('join-spectate').hidden = false;
+}
 $('touch-note').hidden = !matchMedia('(hover: none) and (pointer: coarse)').matches;
 showMute();
 nameInput.focus();
-listen(canvas, () => room?.phase === 'playing');
+listen(canvas, () => room?.phase === 'playing' && !spectating);
 
 $('join').addEventListener('submit', (e) => {
   e.preventDefault();
+  wantSpectate = e.submitter?.id === 'join-spectate';
   unlockAudio();
   try { localStorage.setItem('ricochet-name', nameInput.value); } catch { /* storage blocked */ }
   $('join-error').textContent = '';
-  $<HTMLButtonElement>('join-button').disabled = true;
+  setJoinDisabled(true);
   connect();
 });
 $('copy').addEventListener('click', async () => {
@@ -271,5 +316,13 @@ $('modes').addEventListener('change', (e) => send({ t: 'mode', mode: (e.target a
 $('start').addEventListener('click', () => send({ t: 'start' }));
 $('back').addEventListener('click', () => send({ t: 'lobby' }));
 $('mute').addEventListener('click', () => { toggleMute(); showMute(); $('mute').blur(); });
+$('lobby-spectate').addEventListener('click', () => setSpectate(!spectating));
+$('spectate').addEventListener('click', () => {
+  $('spectate').blur(); // or the dash key would press it again
+  if (spectating) setSpectate(false);
+  else if (confirmUntil) setSpectate(true);
+  else confirmUntil = performance.now() + 3000; // a stray shot at the edge shouldn't cost your points
+  showSpectate();
+});
 addEventListener('hashchange', () => location.reload());
 requestAnimationFrame(frame);

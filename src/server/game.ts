@@ -127,13 +127,18 @@ export class Game {
     for (const id of ids) this.addPlayer(id);
   }
 
-  addPlayer(id: number): void {
+  /** `waiting` players come in like after a death, so switching out and back is no free revive. */
+  addPlayer(id: number, waiting = false): void {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
       safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, shield: false, triple: 0, bounce: 0,
       shock: 0, vampire: 0, berserk: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
+    const waveRunning = this.wave > 0 && this.intermission === 0;
+    if (waiting && this.countdown === 0 && (this.mode === 'deathmatch' || waveRunning)) {
+      Object.assign(p, { alive: false, hp: 0, respawn: RESPAWN_SECONDS });
+    }
     this.players.set(id, p);
   }
 

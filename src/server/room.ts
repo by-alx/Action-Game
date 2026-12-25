@@ -1,8 +1,8 @@
 import type { WebSocket } from 'ws';
-import { MAX_PLAYERS, type ClientMsg, type InputTuple, type Mode, type Phase, type Result, type ServerMsg } from '../shared/protocol.ts';
+import { MAX_PLAYERS, MAX_SPECTATORS, type ClientMsg, type InputTuple, type Mode, type Phase, type Result, type ServerMsg } from '../shared/protocol.ts';
 import { Game } from './game.ts';
 
-interface Client { id: number; name: string; color: number; ws: WebSocket }
+interface Client { id: number; name: string; color: number; spectator: boolean; ws: WebSocket }
 
 const RESULTS_TICKS = 15 * 60;
 const MAX_BUFFERED = 256 * 1024;
@@ -22,16 +22,19 @@ export class Room {
 
   constructor(code: string) { this.code = code; }
 
-  get full() { return this.clients.size >= MAX_PLAYERS; }
+  private get playing(): Client[] { return [...this.clients.values()].filter((c) => !c.spectator); }
+
+  hasSpace(spectator: boolean): boolean {
+    const players = this.playing.length;
+    return spectator ? this.clients.size - players < MAX_SPECTATORS : players < MAX_PLAYERS;
+  }
+
   get empty() { return this.clients.size === 0; }
 
-  add(id: number, name: string, ws: WebSocket): void {
-    const used = new Set([...this.clients.values()].map((c) => c.color));
-    let color = 0;
-    while (used.has(color)) color++;
-    this.clients.set(id, { id, name, color, ws });
+  add(id: number, name: string, spectator: boolean, ws: WebSocket): void {
+    this.clients.set(id, { id, name, color: spectator ? 0 : this.freeColor(), spectator, ws });
     if (this.clients.size === 1) this.host = id;
-    if (this.phase === 'playing') this.game?.addPlayer(id);
+    if (this.phase === 'playing' && !spectator) this.game?.addPlayer(id);
     send(ws, { t: 'welcome', id, room: this.code });
     this.broadcastRoom();
   }
@@ -40,7 +43,34 @@ export class Room {
     this.clients.delete(id);
     this.game?.removePlayer(id);
     if (this.host === id) this.host = this.clients.keys().next().value ?? 0;
+    this.stopIfDeserted();
     this.broadcastRoom();
+  }
+
+  /** Leaving the match this way drops the player's points; coming back starts from zero. */
+  private spectate(id: number, on: boolean): void {
+    const client = this.clients.get(id);
+    if (!client || client.spectator === on || !this.hasSpace(on)) return;
+    if (!on && this.playing.some((c) => c.color === client.color)) client.color = this.freeColor();
+    client.spectator = on;
+    if (on) this.game?.removePlayer(id);
+    else this.game?.addPlayer(id, true);
+    this.stopIfDeserted();
+    this.broadcastRoom();
+  }
+
+  private freeColor(): number {
+    const used = new Set(this.playing.map((c) => c.color));
+    let color = 0;
+    while (used.has(color)) color++;
+    return color;
+  }
+
+  /** A match nobody plays any more would never end by itself. */
+  private stopIfDeserted(): void {
+    if (!this.game || this.game.players.size > 0) return;
+    this.game = null;
+    this.phase = 'lobby';
   }
 
   handle(id: number, msg: ClientMsg): void {
@@ -49,12 +79,13 @@ export class Room {
       for (const raw of msg.i.slice(0, 30)) this.input(id, raw);
       return;
     }
+    if (msg.t === 'spectate') { this.spectate(id, msg.on === true); return; }
     if (id !== this.host) return;
     if (msg.t === 'mode' && this.phase === 'lobby' && (msg.mode === 'coop' || msg.mode === 'deathmatch')) {
       this.mode = msg.mode;
       this.broadcastRoom();
-    } else if (msg.t === 'start' && this.phase !== 'playing') {
-      this.game = new Game(this.mode, [...this.clients.keys()]);
+    } else if (msg.t === 'start' && this.phase !== 'playing' && this.playing.length > 0) {
+      this.game = new Game(this.mode, this.playing.map((c) => c.id));
       this.phase = 'playing';
       this.broadcastRoom();
     } else if (msg.t === 'lobby' && this.phase === 'results') this.toLobby();
@@ -96,7 +127,7 @@ export class Room {
   }
 
   private broadcastRoom(): void {
-    const players = [...this.clients.values()].map(({ id, name, color }) => ({ id, name, color }));
+    const players = [...this.clients.values()].map(({ id, name, color, spectator }) => ({ id, name, color, spectator }));
     for (const c of this.clients.values()) {
       send(c.ws, { t: 'room', phase: this.phase, mode: this.mode, host: this.host, players, results: this.results, wave: this.wave });
     }

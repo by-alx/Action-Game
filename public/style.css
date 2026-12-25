@@ -35,8 +35,8 @@ button.primary { width: 100%; margin-top: 14px; padding: 12px; font-weight: 700;
 button.primary:hover { background: #ffe07a; }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#mute { padding: 4px 10px; font-size: 14px; }
-#back { width: 100%; margin-top: 8px; }
+#mute, #spectate { padding: 4px 10px; font-size: 14px; }
+.wide { width: 100%; margin-top: 8px; }
 #join-error { margin: 10px 0 0; color: #ff9b8f; }
 #join-error:empty { display: none; }
 

@@ -37,11 +37,17 @@ function newCode(): string {
   return code;
 }
 
-function join(ws: WebSocket, msg: { room?: unknown; name?: unknown }): { id: number; room: Room } | null {
+function join(ws: WebSocket, msg: { room?: unknown; name?: unknown; spectate?: unknown }): { id: number; room: Room } | null {
   const wanted = typeof msg.room === 'string' ? msg.room.toUpperCase() : '';
   const code = ROOM_CODE.test(wanted) ? wanted : newCode();
   let room = rooms.get(code);
-  if (room?.full) { send(ws, { t: 'error', message: 'This room is full (8 players).' }); return null; }
+  const spectate = msg.spectate === true;
+  if (room && !room.hasSpace(spectate)) {
+    const message = spectate ? 'This room has no space for more spectators.'
+      : room.hasSpace(true) ? 'This room already has 8 players. You can still watch.' : 'This room is full.';
+    send(ws, { t: 'error', message });
+    return null;
+  }
   if (!room) {
     // An unknown code opens a new room, so an old link still works after everyone left.
     if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', message: 'The server is full. Try again later.' }); return null; }
@@ -50,7 +56,7 @@ function join(ws: WebSocket, msg: { room?: unknown; name?: unknown }): { id: num
   }
   const name = (typeof msg.name === 'string' ? msg.name : '').replace(/[\p{C}\s]+/gu, ' ').trim();
   const id = nextPlayerId++;
-  room.add(id, [...name].slice(0, NAME_MAX).join('') || `Player ${id}`, ws);
+  room.add(id, [...name].slice(0, NAME_MAX).join('') || `Player ${id}`, spectate, ws);
   return { id, room };
 }
 

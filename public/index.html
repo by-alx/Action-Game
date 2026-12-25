@@ -14,6 +14,7 @@
     <strong id="clock"></strong>
     <div id="tools">
       <span id="powers"></span>
+      <button id="spectate" type="button">Watch instead</button>
       <button id="mute" type="button">Sound on</button>
     </div>
   </header>
@@ -30,6 +31,7 @@
       <label for="name">Your name</label>
       <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" required>
       <button id="join-button" class="primary" type="submit">Create game</button>
+      <button id="join-spectate" class="wide" type="submit" hidden>Just watch</button>
       <p id="join-error" role="alert"></p>
     </form>
 
@@ -54,7 +56,8 @@
         <p class="keys">Picked-up weapons last 12 seconds; kills add time. Shoot crates open to find weapons and bonuses. Brick walls break too, but grow back.</p>
       </div>
       <button id="start" class="primary" type="button">Start</button>
-      <button id="back" type="button" hidden>Back to lobby</button>
+      <button id="back" class="wide" type="button" hidden>Back to lobby</button>
+      <button id="lobby-spectate" class="wide" type="button">Watch instead</button>
       <p id="waiting">Waiting for the host to start.</p>
     </section>
   </main>
