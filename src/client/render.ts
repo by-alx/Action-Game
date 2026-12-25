@@ -1,20 +1,12 @@
 import { ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, WALLS, crateRect, type Rect } from '../shared/arena.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
-import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type PowerType, type WorldSnap } from '../shared/protocol.ts';
-import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES, type WeaponType } from '../shared/weapons.ts';
+import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
+import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
+import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawPickup, drawWeapon, pickupColor } from './icons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
-export const PICKUP_LABEL: Record<PickupType, string> = {
-  triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash',
-  shock: 'Chain lightning', vampire: 'Vampire', berserk: 'Berserk', health: 'Health',
-  mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
-};
-const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0',
-  shock: '#dbe4ff', vampire: '#e0447c', berserk: '#ff5a36', health: '#7dff8a' };
 const CRATE_COLOR = '#c98a4b';
-const WEAPON_COLOR = '#ffd23f';
-const pickupColor = (type: PickupType) => POWER_COLOR[type as PowerType] ?? WEAPON_COLOR;
 const ENEMY_R: Record<EnemyType, number> = { grunt: 16, gunner: 17, splitter: 19, boss: 48 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string }
@@ -457,43 +449,11 @@ export class Renderer {
     g.fillText(PICKUP_LABEL[type], x, y);
   }
 
-  private weaponPickup(type: WeaponType, x: number, y: number, bob: number): void {
-    const { g } = this;
-    g.fillStyle = '#100c16';
-    g.strokeStyle = WEAPON_COLOR;
-    g.lineWidth = 3;
-    g.fillRect(x - 26, y + bob - 15, 52, 30);
-    g.strokeRect(x - 26, y + bob - 15, 52, 30);
-    g.save();
-    g.translate(x - 20, y + bob);
-    drawWeapon(g, type);
-    g.restore();
-    this.label(type as PickupType, x, y + 33);
-  }
-
   private power(type: PickupType, x: number, y: number, time: number): void {
     const { g } = this;
     const bob = Math.sin(time / 300) * 3;
-    if (type in WEAPONS) { this.weaponPickup(type as WeaponType, x, y, bob); return; }
-    disc(g, x, y + bob, 18);
-    g.fillStyle = '#100c16';
-    g.fill();
-    g.lineWidth = 3;
-    g.strokeStyle = pickupColor(type);
-    g.stroke();
-    g.beginPath();
-    const by = y + bob;
-    if (type === 'shock') { g.moveTo(x + 3, by - 11); g.lineTo(x - 6, by + 2); g.lineTo(x + 5, by - 1); g.lineTo(x - 3, by + 11); }
-    else if (type === 'vampire') { g.moveTo(x, by - 11); g.quadraticCurveTo(x + 15, by + 9, x, by + 9); g.quadraticCurveTo(x - 15, by + 9, x, by - 11); }
-    else if (type === 'berserk') { g.moveTo(x, by - 11); g.lineTo(x, by + 3); g.moveTo(x, by + 7); g.lineTo(x, by + 10); }
-    else if (type === 'speed') for (const [dy, left] of [[-6, -4], [0, -10], [6, -2]]) { g.moveTo(x + left, by + dy); g.lineTo(x + 10, by + dy); }
-    else if (type === 'doubleDash') for (const dx of [-8, 1]) { g.moveTo(x + dx, by - 8); g.lineTo(x + dx + 8, by); g.lineTo(x + dx, by + 8); }
-    else if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y + bob); g.lineTo(x - 8 + Math.cos(a) * 17, y + bob + Math.sin(a) * 17); }
-    else if (type === 'bounce') { g.moveTo(x - 10, y + bob - 5); g.lineTo(x - 3, y + bob + 6); g.lineTo(x + 4, y + bob - 6); g.lineTo(x + 10, y + bob + 5); }
-    else if (type === 'health') { g.moveTo(x - 9, y + bob); g.lineTo(x + 9, y + bob); g.moveTo(x, y + bob - 9); g.lineTo(x, y + bob + 9); }
-    else { g.moveTo(x - 7, y + bob - 7); g.lineTo(x + 7, y + bob - 7); g.lineTo(x + 6, y + bob + 3); g.lineTo(x, y + bob + 9); g.lineTo(x - 6, y + bob + 3); g.closePath(); }
-    g.stroke();
-    if (type !== 'health') this.label(type, x, y + 38);
+    drawPickup(g, type, x, y + bob);
+    if (type !== 'health') this.label(type, x, y + (type in WEAPONS ? 33 : 38));
   }
 
   private drawParticles(dt: number): void {
@@ -507,24 +467,5 @@ export class Renderer {
       g.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
     }
     g.globalAlpha = 1;
-  }
-}
-
-function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  g.beginPath();
-  g.arc(x, y, r, 0, Math.PI * 2);
-}
-
-/** Draws a weapon pointing right from the origin, for hands and pickups alike. */
-function drawWeapon(g: CanvasRenderingContext2D, type: WeaponType): void {
-  const part = (color: string, x: number, y: number, w: number, h: number) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
-  const light = '#f4eefb', dark = '#8f82a8';
-  switch (type) {
-    case 'pistol': part(light, 6, -5, 21, 10); break;
-    case 'mp': part(light, 6, -5, 24, 9); part(dark, 14, 4, 6, 9); part(dark, 30, -3, 5, 5); break;
-    case 'sniper': part(light, 4, -3, 38, 6); part(dark, 14, -9, 13, 5); break;
-    case 'rocket': part('#7f9a5a', 4, -8, 31, 16); part(dark, 33, -10, 5, 20); break;
-    case 'flame': part('#d9482f', 5, -7, 16, 14); part(light, 21, -3, 14, 6); part('#ffb03f', 35, -4, 4, 8); break;
-    case 'katana': part('#d9482f', 4, -3, 10, 6); part(dark, 14, -7, 3, 14); part(light, 17, -2, 24, 4); break;
   }
 }

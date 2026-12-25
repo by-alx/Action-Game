@@ -2,11 +2,15 @@ import {
   ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
+  BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
+  VAMPIRE_HEAL, type TimedBonus,
+} from '../shared/bonuses.ts';
+import {
   BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
-  ROBOT, type EnemyType, type GameEvent, type Mode, type PickupType, type PowerType, type Result, type WorldSnap,
+  ROBOT, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
   BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS, WEAPON_PICKUPS,
@@ -20,25 +24,10 @@ const COUNTDOWN = 3;
 const TOUCH_IMMUNITY = 0.8;
 const SHIELD_IMMUNITY = 0.5;
 const RESPAWN_SECONDS = 2;
-/** How long each bonus lasts. The shield, not listed, stays until it blocks a hit. */
-const BONUS_SECONDS = { triple: 10, bounce: 10, speed: 10, doubleDash: 10, shock: 10, vampire: 15, berserk: 10 };
-type TimedBonus = keyof typeof BONUS_SECONDS;
-const TIMED = Object.keys(BONUS_SECONDS) as TimedBonus[];
-const BONUSES: PowerType[] = [...TIMED, 'shield'];
-/** Berserk multiplies damage dealt and damage taken by this. */
-const BERSERK_FACTOR = 1.5;
-/** Lightning jumps from a hit enemy to the next one in reach, for a share of the hit's damage. */
-const SHOCK_JUMPS = 3;
-const SHOCK_REACH = 200;
-const SHOCK_SHARE = 0.5;
-const VAMPIRE_HEAL = 1;
-const MAX_HP = 5;
-const BOUNCES_BOOSTED = 3;
 /** At most seven pickups are around, in crates or lying open: these, plus one health. */
 const MAX_WEAPONS = 3;
 const MAX_POWERS = 3;
 const WEAPON_SPAWN_SECONDS = 6;
-const HEAL = 2;
 /** Wait before health appears, and again after someone takes it. */
 const HEALTH_SECONDS = 10;
 const BRICK_REBUILD_SECONDS = 20;

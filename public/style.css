@@ -61,4 +61,21 @@ th, td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--lin
 th { font-weight: 400; color: var(--dim); }
 th:first-child, td:first-child { text-align: left; }
 
-@media (max-width: 760px) { #hud { gap: 8px; } #clock { font-size: 18px; } }
+.pair { display: flex; gap: 8px; margin-top: 8px; }
+.pair button { flex: 1; }
+
+#overview { width: min(900px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+#overview::backdrop { background: rgb(10 7 14 / .75); }
+.overview-box { padding: 0 28px 24px; }
+.overview-box header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 18px 0 10px; background: var(--panel); }
+.overview-box h2 { margin: 0; }
+.overview-box h3 { margin: 14px 0 4px; font-size: 18px; color: var(--accent); }
+#overview-note { margin: 0; color: var(--dim); }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.columns li { display: flex; gap: 14px; padding: 7px 0; }
+.columns canvas { flex: none; width: 60px; height: 44px; }
+.columns h4 { display: inline; margin: 0 8px 0 0; font-size: 16px; }
+.columns small { color: var(--dim); }
+.columns li p { margin: 1px 0 0; font-size: 14px; }
+
+@media (max-width: 760px) { .columns { grid-template-columns: 1fr; } #hud { gap: 8px; } #clock { font-size: 18px; } }

@@ -7,12 +7,15 @@ import { WEAPONS } from '../shared/weapons.ts';
 import { isMuted, shotSounds, sounds, toggleMute, unlockAudio } from './audio.ts';
 import { listen, mouse, readControls, releaseAll } from './input.ts';
 import { Interpolator, Predictor } from './netstate.ts';
-import { COLORS, PICKUP_LABEL, Renderer } from './render.ts';
+import { PICKUP_LABEL } from './icons.ts';
+import { fillOverview } from './overview.ts';
+import { COLORS, Renderer } from './render.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('game');
 const nameInput = $<HTMLInputElement>('name');
 const renderer = new Renderer(canvas);
+const overview = $<HTMLDialogElement>('overview');
 
 let ws: WebSocket | null = null;
 let me = 0;
@@ -83,6 +86,7 @@ function receive(msg: ServerMsg): void {
       releaseAll();
       renderer.reset();
       $('feed').replaceChildren();
+      overview.close(); // the match has started
       (document.activeElement as HTMLElement | null)?.blur();
     } else if (msg.phase !== 'playing') setBanner('');
     room = msg;
@@ -316,6 +320,9 @@ $('modes').addEventListener('change', (e) => send({ t: 'mode', mode: (e.target a
 $('start').addEventListener('click', () => send({ t: 'start' }));
 $('back').addEventListener('click', () => send({ t: 'lobby' }));
 $('mute').addEventListener('click', () => { toggleMute(); showMute(); $('mute').blur(); });
+fillOverview($('overview-note'), $('overview-weapons'), $('overview-bonuses'), $('overview-health'));
+for (const button of document.querySelectorAll('.open-overview')) button.addEventListener('click', () => overview.showModal());
+overview.addEventListener('click', (e) => { if (e.target === overview) overview.close(); }); // outside the box
 $('lobby-spectate').addEventListener('click', () => setSpectate(!spectating));
 $('spectate').addEventListener('click', () => {
   $('spectate').blur(); // or the dash key would press it again

@@ -32,6 +32,7 @@
       <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" required>
       <button id="join-button" class="primary" type="submit">Create game</button>
       <button id="join-spectate" class="wide" type="submit" hidden>Just watch</button>
+      <button class="wide open-overview" type="button">Weapons and bonuses</button>
       <p id="join-error" role="alert"></p>
     </form>
 
@@ -57,10 +58,27 @@
       </div>
       <button id="start" class="primary" type="button">Start</button>
       <button id="back" class="wide" type="button" hidden>Back to lobby</button>
-      <button id="lobby-spectate" class="wide" type="button">Watch instead</button>
+      <div class="pair">
+        <button class="open-overview" type="button">Weapons and bonuses</button>
+        <button id="lobby-spectate" type="button">Watch instead</button>
+      </div>
       <p id="waiting">Waiting for the host to start.</p>
     </section>
   </main>
+
+  <dialog id="overview" aria-labelledby="overview-title">
+    <div class="overview-box">
+      <header>
+        <h2 id="overview-title">Weapons and bonuses</h2>
+        <form method="dialog"><button>Close</button></form>
+      </header>
+      <p id="overview-note"></p>
+      <div class="columns">
+        <section><h3>Weapons</h3><ul id="overview-weapons"></ul><h3>Also in the arena</h3><ul id="overview-health"></ul></section>
+        <section><h3>Bonuses</h3><ul id="overview-bonuses"></ul></section>
+      </div>
+    </div>
+  </dialog>
   <script src="/app.js"></script>
 </body>
 </html>
