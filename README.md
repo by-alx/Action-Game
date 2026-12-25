@@ -30,6 +30,7 @@ Crates can also hold a bonus. They last 10 seconds unless noted and can be combi
 | Vampire | Each kill gives 1 health back (15 seconds) |
 | Berserk | You deal and take 50% more damage |
 | Shield | Blocks the next hit, however long that takes |
+| Robot allies | Two robots appear somewhere on the map and fight for you for 20 seconds. Their kills give you points |
 
 Health lies in the open. Only rockets can hurt you or your co-op teammates; your other shots never do, even after bouncing. Brick walls can be destroyed and grow back after 20 seconds.
 

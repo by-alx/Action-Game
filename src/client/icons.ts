@@ -3,11 +3,11 @@ import { WEAPONS, type WeaponType } from '../shared/weapons.ts';
 
 export const PICKUP_LABEL: Record<PickupType, string> = {
   triple: 'Triple shot', shield: 'Shield', bounce: 'Bouncing shots', speed: 'Speed', doubleDash: 'Double dash',
-  shock: 'Chain lightning', vampire: 'Vampire', berserk: 'Berserk', health: 'Health',
+  shock: 'Chain lightning', vampire: 'Vampire', berserk: 'Berserk', allies: 'Robot allies', health: 'Health',
   mp: WEAPONS.mp.label, sniper: WEAPONS.sniper.label, rocket: WEAPONS.rocket.label, flame: WEAPONS.flame.label, katana: WEAPONS.katana.label,
 };
 export const POWER_COLOR: Record<PowerType, string> = { triple: '#ff9a3f', shield: '#3fc6ff', bounce: '#b68cff', speed: '#ff7ac8', doubleDash: '#2fe0c0',
-  shock: '#dbe4ff', vampire: '#e0447c', berserk: '#ff5a36', health: '#7dff8a' };
+  shock: '#dbe4ff', vampire: '#e0447c', berserk: '#ff5a36', allies: '#c6f04a', health: '#7dff8a' };
 export const WEAPON_COLOR = '#ffd23f';
 export const pickupColor = (type: PickupType) => POWER_COLOR[type as PowerType] ?? WEAPON_COLOR;
 
@@ -44,6 +44,7 @@ export function drawPickup(g: CanvasRenderingContext2D, type: PickupType | 'pist
   else if (type === 'doubleDash') for (const dx of [-8, 1]) { g.moveTo(x + dx, y - 8); g.lineTo(x + dx + 8, y); g.lineTo(x + dx, y + 8); }
   else if (type === 'triple') for (const a of [-0.6, 0, 0.6]) { g.moveTo(x - 8, y); g.lineTo(x - 8 + Math.cos(a) * 17, y + Math.sin(a) * 17); }
   else if (type === 'bounce') { g.moveTo(x - 10, y - 5); g.lineTo(x - 3, y + 6); g.lineTo(x + 4, y - 6); g.lineTo(x + 10, y + 5); }
+  else if (type === 'allies') { g.rect(x - 8, y - 5, 16, 12); g.moveTo(x, y - 5); g.lineTo(x, y - 11); g.moveTo(x - 3, y - 1); g.lineTo(x - 3, y + 2); g.moveTo(x + 3, y - 1); g.lineTo(x + 3, y + 2); }
   else if (type === 'health') { g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.moveTo(x, y - 9); g.lineTo(x, y + 9); }
   else { g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 6, y + 3); g.lineTo(x, y + 9); g.lineTo(x - 6, y + 3); g.closePath(); }
   g.stroke();

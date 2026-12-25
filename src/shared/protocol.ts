@@ -4,7 +4,7 @@ import type { WeaponType } from './weapons.ts';
 export type Mode = 'deathmatch' | 'coop';
 export type Phase = 'lobby' | 'playing' | 'results';
 export type EnemyType = 'grunt' | 'gunner' | 'splitter' | 'boss';
-export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' | 'shock' | 'vampire' | 'berserk' | 'health';
+export type PowerType = 'triple' | 'shield' | 'bounce' | 'speed' | 'doubleDash' | 'shock' | 'vampire' | 'berserk' | 'allies' | 'health';
 export type PickupType = PowerType | Exclude<WeaponType, 'pistol'>;
 
 export const MAX_PLAYERS = 8;
@@ -12,8 +12,12 @@ export const MAX_SPECTATORS = 8;
 export const ROOM_CODE = /^[A-Z0-9]{4,8}$/;
 export const NAME_MAX = 14;
 
-/** Id used for anything fired by robots. */
+/** Owner of the wild robots in co-op and everything they fire. Allied robots carry their player's id instead. */
 export const ROBOT = -1;
+
+/** Whether two sides fight each other. A side is a player's id, or ROBOT. */
+export const hostile = (coop: boolean, a: number, b: number): boolean =>
+  a !== b && (!coop || a === ROBOT || b === ROBOT);
 
 export type GameEvent =
   | { k: 'fire'; x: number; y: number; by: number; w: WeaponType; aim: number }
@@ -25,8 +29,8 @@ export type GameEvent =
   | { k: 'heal'; x: number; y: number }
   | { k: 'block'; x: number; y: number }
   | { k: 'dash'; x: number; y: number; by: number }
-  | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean; w: WeaponType | null }
-  | { k: 'boom'; x: number; y: number; type: EnemyType }
+  | { k: 'kill'; x: number; y: number; v: number; by: number; bounced: boolean; w: WeaponType | null; ally: boolean }
+  | { k: 'boom'; x: number; y: number; type: EnemyType; owner: number }
   | { k: 'power'; x: number; y: number; by: number; type: PickupType }
   | { k: 'break'; x: number; y: number; crate: boolean }
   | { k: 'wave'; n: number };
@@ -39,8 +43,8 @@ export interface PlayerSnap {
 }
 /** [id, x, y, owner id, index in WEAPON_TYPES] */
 export type BulletSnap = [number, number, number, number, number];
-/** [id, type, x, y, health 0..1, 1 while still materialising] */
-export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1];
+/** [id, type, x, y, health 0..1, 1 while still materialising, owner, seconds left for allies] */
+export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1, number, number];
 /** [id, type, x, y] */
 export type PowerSnap = [number, PickupType, number, number];
 

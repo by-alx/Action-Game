@@ -114,7 +114,7 @@ function onEvent(e: GameEvent): void {
   } else if (e.k === 'kill') {
     const victim = nameOf(e.v);
     if (e.by === e.v) feed(`${victim} blew themselves up`);
-    else feed(`${nameOf(e.by)} got ${victim}${e.w && e.w !== 'pistol' ? ` (${WEAPONS[e.w].label})` : ''}${e.bounced ? ' off the wall' : ''}`);
+    else feed(`${nameOf(e.by)}${e.ally ? '’s robot' : ''} got ${victim}${e.w && e.w !== 'pistol' ? ` (${WEAPONS[e.w].label})` : ''}${e.bounced ? ' off the wall' : ''}`);
   } else if (e.k === 'power') feed(`${nameOf(e.by)} picked up ${PICKUP_LABEL[e.type]}`);
 }
 
@@ -230,6 +230,7 @@ function updateHud(w: WorldSnap): void {
   }
 
   const mine = w.players.find((p) => p.id === me);
+  const allies = Math.max(0, ...w.enemies.filter((e) => e[6] === me).map((e) => e[7]));
   const active = mine ? [
     mine.weapon !== 'pistol' && `${WEAPONS[mine.weapon].label} ${Math.ceil(mine.weaponLeft)}s`,
     mine.shield && 'Shield',
@@ -240,6 +241,7 @@ function updateHud(w: WorldSnap): void {
     mine.vampire > 0 && `Vampire ${Math.ceil(mine.vampire)}s`,
     mine.berserk > 0 && `Berserk ${Math.ceil(mine.berserk)}s`,
     mine.bounce > 0 && `Bouncing shots ${Math.ceil(mine.bounce)}s`,
+    allies > 0 && `Robot allies ${Math.ceil(allies)}s`,
   ].filter(Boolean) : [];
   setText('powers', spectating ? 'You’re watching' : active.join('  ·  '));
   if (confirmUntil && performance.now() > confirmUntil) { confirmUntil = 0; showSpectate(); }
@@ -247,7 +249,7 @@ function updateHud(w: WorldSnap): void {
   if (w.countdown > 0) setBanner(String(Math.ceil(w.countdown)));
   else if (mine && !mine.alive) setBanner(coop ? 'You’re down. Back next wave.' : `Back in ${Math.ceil(mine.respawn)}`);
   else if (performance.now() < waveShownUntil) setBanner(w.wave % 5 === 0 ? `Wave ${w.wave}: boss` : `Wave ${w.wave}`);
-  else if (coop && w.wave > 0 && w.enemies.length === 0) setBanner('Wave cleared');
+  else if (coop && w.wave > 0 && !w.enemies.some((e) => e[6] === ROBOT)) setBanner('Wave cleared');
   else setBanner('');
 }
 

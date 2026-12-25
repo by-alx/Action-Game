@@ -2,7 +2,7 @@ import {
   ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
-  BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
+  ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
   VAMPIRE_HEAL, type TimedBonus,
 } from '../shared/bonuses.ts';
 import {
@@ -10,7 +10,7 @@ import {
   type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
-  ROBOT, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
+  ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
   BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS, WEAPON_PICKUPS,
@@ -24,6 +24,7 @@ const COUNTDOWN = 3;
 const TOUCH_IMMUNITY = 0.8;
 const SHIELD_IMMUNITY = 0.5;
 const RESPAWN_SECONDS = 2;
+const FOLLOW_DISTANCE = 90;
 /** At most seven pickups are around, in crates or lying open: these, plus one health. */
 const MAX_WEAPONS = 3;
 const MAX_POWERS = 3;
@@ -47,6 +48,8 @@ interface Player extends Mover {
 
 interface Bullet extends Flight {
   id: number; owner: number; bouncesLeft: number; bounced: boolean; life: number; damage: number;
+  /** Fired by an allied robot, for its owner. */
+  ally: boolean;
   /** What fired it; robots use plain bullets. */
   weapon: WeaponType;
   /** Damage this trigger pull has dealt to each player. Shared by a triple shot, which only counts its best hit. */
@@ -57,11 +60,20 @@ interface Bullet extends Flight {
 
 type Dealt = Map<number, number>;
 
+/** Only a player's own weapon gets their bonuses. Lightning doesn't chain again, and allied robots just score. */
+type Source = 'weapon' | 'chain' | 'ally';
+
 interface Hit { by: number; damage: number; bounced: boolean; weapon: WeaponType | null }
 
 interface Enemy {
   id: number; type: EnemyType; x: number; y: number; r: number; hp: number; maxHp: number;
   speed: number; spawn: number; cooldown: number; spin: number; strafe: number;
+  /** ROBOT, or the player it fights for. */
+  owner: number;
+  /** Seconds until an ally leaves; wild robots stay. */
+  left: number;
+  /** Wait before it can ram another robot again. */
+  ram: number;
 }
 
 /** Hides a weapon or bonus until someone destroys it. */
@@ -104,7 +116,8 @@ export class Game {
   private powerTimer = 5;
   private healthTimer = HEALTH_SECONDS;
   private weaponTimer = 2;
-  private field: Int16Array = new Int16Array();
+  /** The way to the nearest target, for each side that has robots. */
+  private fields = new Map<number, Int16Array>();
   private fieldTimer = 0;
   private grid: Grid = new Uint8Array();
   private readonly random: () => number;
@@ -131,7 +144,12 @@ export class Game {
     this.players.set(id, p);
   }
 
-  removePlayer(id: number): void { this.players.delete(id); }
+  removePlayer(id: number): void {
+    this.players.delete(id);
+    this.enemies = this.enemies.filter((e) => e.owner !== id);
+  }
+
+  private hostile(a: number, b: number): boolean { return hostile(this.mode === 'coop', a, b); }
 
   input(id: number, input: Input): void {
     const p = this.players.get(id);
@@ -156,8 +174,8 @@ export class Game {
     this.stepBullets();
     this.stepBricks();
     this.stepPowers();
+    this.stepEnemies();
     if (this.mode === 'coop') {
-      this.stepEnemies();
       this.stepWave(); // after the enemies, so a cleared wave counts in the same tick
       if (this.players.size > 0 && [...this.players.values()].every((p) => !p.alive)) this.over = true;
     } else {
@@ -181,7 +199,7 @@ export class Game {
       })),
       bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, WEAPON_TYPES.indexOf(b.weapon)]),
       enemies: this.enemies.map((e) =>
-        [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0]),
+        [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0, e.owner, e.owner === ROBOT ? 0 : round(e.left)]),
       powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
       bricks: this.bricks.map((c) => round(c.hp)),
       crates: this.crates.map((c) => [c.id, c.x, c.y, round(c.hp)]),
@@ -245,11 +263,12 @@ export class Game {
 
   private shoot(
     from: Vec, angle: number, speed: number, owner: number, bounces: number, weapon: WeaponType, dealt: Dealt,
+    ally = false,
   ): void {
     const { damage, life, pierce, pierceEnemies } = WEAPONS[weapon];
     this.bullets.push({
       id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, weapon, dealt,
+      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, weapon, dealt, ally,
       pierceEnemies, passed: new Set(),
     });
   }
@@ -263,8 +282,8 @@ export class Game {
       return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < KATANA_ARC;
     };
     const reaches = (at: Vec, r: number) => inArc(at, r) && clearPath(p, at, 1, this.walls);
-    const players = this.mode === 'coop' ? [] : [...this.players.values()].filter((q) => q !== p && q.alive && reaches(q, PLAYER_R));
-    const enemies = this.enemies.filter((e) => inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
+    const players = [...this.players.values()].filter((q) => this.hostile(p.id, q.id) && q.alive && reaches(q, PLAYER_R));
+    const enemies = this.enemies.filter((e) => this.hostile(p.id, e.owner) && inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
     for (const q of players) this.hurtPlayer(q, { by: p.id, damage, bounced: false, weapon: 'katana' });
     for (const e of enemies) this.hurtEnemy(e, damage, p.id, e);
     this.damageWalls((at) => inArc(at, 0), damage);
@@ -310,7 +329,7 @@ export class Game {
   }
 
   /** Returns false if the player could not be hurt. */
-  private hurtPlayer(p: Player, hit: Hit, chains = true): boolean {
+  private hurtPlayer(p: Player, hit: Hit, source: Source = 'weapon'): boolean {
     if (!p.alive || p.safe > 0 || p.immune > 0) return false;
     if (p.shield) {
       p.shield = false;
@@ -319,8 +338,8 @@ export class Game {
       return true;
     }
     const attacker = this.players.get(hit.by);
-    const damage = hit.damage * (p.berserk > 0 ? BERSERK_FACTOR : 1) * (attacker && attacker !== p ? power(attacker) : 1);
-    if (chains && attacker && attacker !== p) this.shock(attacker, p, hit.damage, hit.weapon);
+    const damage = hit.damage * (p.berserk > 0 ? BERSERK_FACTOR : 1) * (attacker && attacker !== p && source !== 'ally' ? power(attacker) : 1);
+    if (source === 'weapon' && attacker && attacker !== p) this.shock(attacker, p, hit.damage, hit.weapon);
     p.hp -= damage;
     if (p.hp > 0) {
       this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id, damage });
@@ -337,10 +356,10 @@ export class Game {
       if (attacker === p) p.score--;
       else if (attacker) {
         attacker.score++;
-        this.rewardKill(attacker, PLAYER_KILL_SECONDS);
+        if (source !== 'ally') this.rewardKill(attacker, PLAYER_KILL_SECONDS);
       }
     }
-    this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by: hit.by, bounced: hit.bounced, w: hit.weapon });
+    this.events.push({ k: 'kill', x: round(p.x), y: round(p.y), v: p.id, by: hit.by, bounced: hit.bounced, w: hit.weapon, ally: source === 'ally' });
     return true;
   }
 
@@ -362,8 +381,8 @@ export class Game {
       const reachable = (t: Player | Enemy) =>
         !struck.has(t) && dist(from, t) < SHOCK_REACH && clearPath(from, t, 1, this.walls);
       const targets: (Player | Enemy)[] = [
-        ...(this.mode === 'coop' ? [] : [...this.players.values()].filter((p) => p !== attacker && p.alive && reachable(p))),
-        ...this.enemies.filter((e) => e.spawn <= 0 && e.hp > 0 && reachable(e)),
+        ...[...this.players.values()].filter((p) => this.hostile(attacker.id, p.id) && p.alive && reachable(p)),
+        ...this.enemies.filter((e) => this.hostile(attacker.id, e.owner) && e.spawn <= 0 && e.hp > 0 && reachable(e)),
       ];
       if (targets.length === 0) break;
       const next = targets.reduce((a, b) => (dist(from, b) < dist(from, a) ? b : a));
@@ -371,8 +390,8 @@ export class Game {
       from = { x: next.x, y: next.y };
       path.push([Math.round(next.x), Math.round(next.y)]);
       const damage = hitDamage * SHOCK_SHARE;
-      if ('type' in next) this.hurtEnemy(next, damage, attacker.id, next, false);
-      else this.hurtPlayer(next, { by: attacker.id, damage, bounced: false, weapon }, false);
+      if ('type' in next) this.hurtEnemy(next, damage, attacker.id, next, 'chain');
+      else this.hurtPlayer(next, { by: attacker.id, damage, bounced: false, weapon }, 'chain');
     }
     if (path.length > 1) this.events.push({ k: 'zap', path });
   }
@@ -413,20 +432,20 @@ export class Game {
 
   /** Whether someone stopped it. Players' shots never hit themselves or co-op teammates. */
   private bulletHits(b: Bullet): boolean {
-    const fromPlayer = b.owner !== ROBOT;
     const r = b.weapon === 'flame' ? FLAME_R : BULLET_R;
     const splash = b.weapon === 'rocket'; // the explosion does the damage instead
     for (const p of this.players.values()) {
       if (!p.alive || p.safe > 0 || b.passed.has(p) || dist(b, p) > PLAYER_R + r) continue;
-      if (fromPlayer && (p.id === b.owner || this.mode === 'coop')) continue;
+      if (!this.hostile(b.owner, p.id)) continue;
       if (!splash) this.bulletHurts(b, p, b.damage);
       if (!this.passes(b, p)) return true;
     }
-    if (!fromPlayer && !b.bounced) return false; // robots do get hit by each other's ricochets
     for (const e of this.enemies) {
       if (e.spawn > 0 || e.hp <= 0 || b.passed.has(e) || dist(b, e) > e.r + r) continue;
-      if (!fromPlayer && e.type === 'boss') continue; // or it would slowly defeat itself
-      if (!splash) this.hurtEnemy(e, b.damage, b.owner, b);
+      // Wild robots do get hit by each other's ricochets, except the boss, which would slowly defeat itself.
+      const ricochet = b.bounced && b.owner === ROBOT && e.owner === ROBOT && e.type !== 'boss';
+      if (!ricochet && !this.hostile(b.owner, e.owner)) continue;
+      if (!splash) this.hurtEnemy(e, b.damage, b.owner, b, b.ally ? 'ally' : 'weapon');
       if (!this.passes(b, e)) return true;
     }
     return false;
@@ -443,16 +462,17 @@ export class Game {
     const before = b.dealt.get(p.id) ?? 0;
     if (damage <= before) return;
     b.dealt.set(p.id, damage);
-    this.hurtPlayer(p, { by: b.owner, damage: damage - before, bounced: b.bounced, weapon: b.owner === ROBOT ? null : b.weapon });
+    const weapon = b.ally || b.owner === ROBOT ? null : b.weapon;
+    this.hurtPlayer(p, { by: b.owner, damage: damage - before, bounced: b.bounced, weapon }, b.ally ? 'ally' : 'weapon');
   }
 
-  private hurtEnemy(e: Enemy, baseDamage: number, by: number, at: Vec, chains = true): void {
+  private hurtEnemy(e: Enemy, baseDamage: number, by: number, at: Vec, source: Source = 'weapon'): void {
     if (e.spawn > 0 || e.hp <= 0) return;
     const attacker = this.players.get(by);
-    const damage = baseDamage * (attacker ? power(attacker) : 1);
-    if (chains && attacker) this.shock(attacker, e, baseDamage, null);
+    const damage = baseDamage * (attacker && source !== 'ally' ? power(attacker) : 1);
+    if (source === 'weapon' && attacker) this.shock(attacker, e, baseDamage, null);
     e.hp -= damage;
-    if (e.hp <= 0) this.killEnemy(e, by);
+    if (e.hp <= 0) this.killEnemy(e, by, source);
     else this.events.push({ k: 'hit', x: Math.round(at.x), y: Math.round(at.y), v: ROBOT, damage });
   }
 
@@ -548,6 +568,7 @@ export class Game {
       if (!p) return true;
       if (u.type === 'health') p.hp = Math.min(MAX_HP, p.hp + HEAL);
       else if (u.type === 'shield') p.shield = true;
+      else if (u.type === 'allies') this.spawnAllies(p);
       else if (u.type in BONUS_SECONDS) p[u.type as TimedBonus] = BONUS_SECONDS[u.type as TimedBonus];
       else {
         p.weapon = u.type as WeaponType;
@@ -576,15 +597,16 @@ export class Game {
   // --- co-op waves ---
 
   private stepWave(): void {
+    const wild = this.enemies.filter((e) => e.owner === ROBOT).length;
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= DT;
-      if (this.spawnTimer <= 0 && this.enemies.length < MAX_ACTIVE_ENEMIES) {
+      if (this.spawnTimer <= 0 && wild < MAX_ACTIVE_ENEMIES) {
         this.spawnTimer = 0.5;
         this.spawnEnemy(this.spawnQueue.shift()!);
       }
       return;
     }
-    if (this.enemies.length > 0) return;
+    if (wild > 0) return;
     // Wave 1 starts straight away; later ones follow a breather.
     if (this.wave > 0 && this.intermission === 0) {
       this.intermission = INTERMISSION;
@@ -618,16 +640,25 @@ export class Game {
       id: this.nextId++, type, x: pos.x, y: pos.y, r: base.r, hp, maxHp: hp,
       speed: type === 'boss' ? base.speed : base.speed + Math.min(70, this.wave * 5),
       spawn: 1, cooldown: 1 + this.random(), spin: 0, strafe: this.random() < 0.5 ? -1 : 1,
+      owner: ROBOT, left: Infinity, ram: 0,
     });
   }
 
-  private killEnemy(e: Enemy, by: number): void {
-    const killer = this.players.get(by);
-    if (killer) {
-      killer.score += e.type === 'boss' ? 10 : 1;
-      this.rewardKill(killer, ROBOT_KILL_SECONDS);
+  private spawnAllies(p: Player): void {
+    for (const type of ALLIES) {
+      this.spawnEnemy(type, this.freeSpot());
+      Object.assign(this.enemies.at(-1)!, { owner: p.id, left: ALLY_SECONDS, hp: ALLY_HP, maxHp: ALLY_HP });
     }
-    this.events.push({ k: 'boom', x: Math.round(e.x), y: Math.round(e.y), type: e.type });
+  }
+
+  private killEnemy(e: Enemy, by: number, source: Source): void {
+    const killer = this.players.get(by);
+    if (killer && this.hostile(by, e.owner)) {
+      // Deathmatch points are for players only.
+      if (this.mode === 'coop') killer.score += e.type === 'boss' ? 10 : 1;
+      if (source !== 'ally') this.rewardKill(killer, ROBOT_KILL_SECONDS);
+    }
+    this.events.push({ k: 'boom', x: Math.round(e.x), y: Math.round(e.y), type: e.type, owner: e.owner });
     if (e.type === 'splitter') this.ring(e, 8, 240, this.random() * Math.PI);
   }
 
@@ -637,27 +668,66 @@ export class Game {
   }
 
   private stepEnemies(): void {
-    const alive = [...this.players.values()].filter((p) => p.alive);
-    if (alive.length === 0) return;
     this.fieldTimer -= DT;
     if (this.fieldTimer <= 0) {
       this.fieldTimer = 0.2;
-      this.field = flowField(alive, this.grid);
+      this.fields.clear();
     }
 
     for (const e of this.enemies) {
       if (e.spawn > 0) { e.spawn -= DT; continue; }
       if (e.hp <= 0) continue;
-      const target = alive.reduce((a, b) => (dist(b, e) < dist(a, e) ? b : a));
+      e.left -= DT;
+      if (e.left <= 0) {
+        e.hp = 0;
+        this.events.push({ k: 'boom', x: Math.round(e.x), y: Math.round(e.y), type: e.type, owner: e.owner });
+        continue;
+      }
+      e.ram = Math.max(0, e.ram - DT);
+      const targets = this.targetsOf(e.owner);
+      if (targets.length === 0) {
+        // Nothing to fight: an ally keeps its player company.
+        const owner = this.players.get(e.owner);
+        if (owner?.alive && dist(owner, e) > FOLLOW_DISTANCE) this.moveEnemy(e, owner);
+        continue;
+      }
+      const target = targets.reduce((a, b) => (dist(b, e) < dist(a, e) ? b : a));
       this.moveEnemy(e, target);
       this.enemyAttack(e, target);
-      for (const p of alive) {
-        if (dist(p, e) < e.r + PLAYER_R - 2 && this.hurtPlayer(p, { by: ROBOT, damage: 1, bounced: false, weapon: null })) p.immune = TOUCH_IMMUNITY;
-      }
+      for (const t of targets) this.touch(e, t);
     }
 
     this.separateEnemies();
     this.enemies = this.enemies.filter((e) => e.hp > 0);
+  }
+
+  private targetsOf(side: number): (Player | Enemy)[] {
+    return [
+      ...[...this.players.values()].filter((p) => p.alive && this.hostile(side, p.id)),
+      ...this.enemies.filter((e) => e.spawn <= 0 && e.hp > 0 && this.hostile(side, e.owner)),
+    ];
+  }
+
+  private fieldFor(side: number): Int16Array {
+    let field = this.fields.get(side);
+    if (!field) {
+      const targets: Vec[] = this.targetsOf(side);
+      const owner = this.players.get(side);
+      field = flowField(targets.length === 0 && owner ? [owner] : targets, this.grid);
+      this.fields.set(side, field);
+    }
+    return field;
+  }
+
+  private touch(e: Enemy, t: Player | Enemy): void {
+    const source: Source = e.owner === ROBOT ? 'weapon' : 'ally';
+    if ('type' in t) {
+      // Robots push each other apart, so they only ever just touch.
+      if (e.ram > 0 || dist(t, e) > e.r + t.r + 3) return;
+      e.ram = TOUCH_IMMUNITY;
+      this.hurtEnemy(t, 1, e.owner, t, source);
+    } else if (dist(t, e) < e.r + PLAYER_R - 2
+      && this.hurtPlayer(t, { by: e.owner, damage: 1, bounced: false, weapon: null }, source)) t.immune = TOUCH_IMMUNITY;
   }
 
   private moveEnemy(e: Enemy, target: Vec): void {
@@ -671,7 +741,7 @@ export class Game {
         const ux = (target.x - e.x) / d, uy = (target.y - e.y) / d;
         goal = { x: e.x + (ux * away - uy * e.strafe) * 50, y: e.y + (uy * away + ux * e.strafe) * 50 };
         if (this.random() < 0.01) e.strafe *= -1;
-      } else if (!sees) goal = nextStep(this.field, e, this.grid);
+      } else if (!sees) goal = nextStep(this.fieldFor(e.owner), e, this.grid);
     }
     const g = dist(e, goal);
     if (g > 1) {
@@ -687,7 +757,8 @@ export class Game {
     const aim = Math.atan2(target.y - e.y, target.x - e.x);
     if (e.type === 'gunner' && clearPath(e, target, BULLET_R, this.walls)) {
       e.cooldown = 1.7;
-      this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, ROBOT, 1, 'pistol', new Map());
+      const ally = e.owner !== ROBOT;
+      this.shoot(e, aim + (this.random() - 0.5) * 0.15, 330, e.owner, ally ? 0 : 1, 'pistol', new Map(), ally);
     } else if (e.type === 'boss' && !this.insideWall(e)) {
       e.cooldown = 1.5;
       e.spin++;

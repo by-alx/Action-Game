@@ -1,6 +1,6 @@
 import { ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, WALLS, crateRect, type Rect } from '../shared/arena.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
-import { ROBOT, type EnemyType, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
+import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
 import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawPickup, drawWeapon, pickupColor } from './icons.ts';
 
@@ -55,7 +55,7 @@ export class Renderer {
       case 'block': this.burst(e.x, e.y, 16, 220, POWER_COLOR.shield, 3); break;
       case 'dash': this.burst(e.x, e.y, 9, 90, colorOf(e.by), 4); break;
       case 'kill': this.burst(e.x, e.y, 42, 360, colorOf(e.v), 5); this.shake = Math.max(this.shake, e.v === me ? 18 : 7); break;
-      case 'boom': this.burst(e.x, e.y, e.type === 'boss' ? 110 : 22, e.type === 'boss' ? 520 : 260, ROBOT_COLOR, 4); this.shake = Math.max(this.shake, e.type === 'boss' ? 22 : 4); break;
+      case 'boom': this.burst(e.x, e.y, e.type === 'boss' ? 110 : 22, e.type === 'boss' ? 520 : 260, colorOf(e.owner), 4); this.shake = Math.max(this.shake, e.type === 'boss' ? 22 : 4); break;
       case 'break': this.burst(e.x, e.y, 24, 230, e.crate ? CRATE_COLOR : '#a08cc4', 6); break;
       case 'power': this.burst(e.x, e.y, 18, 200, pickupColor(e.type), 3); break;
     }
@@ -95,7 +95,7 @@ export class Renderer {
       for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
       const mine = world.players.find((p) => p.id === me && p.alive);
       if (mine) this.aimLine(mine, colorOf(me), walls);
-      for (const e of world.enemies) this.enemy(e[1], e[2], e[3], e[4], e[5] === 1, world);
+      for (const e of world.enemies) this.enemy(e, colorOf(e[6]), world);
       for (const p of world.players) if (p.alive) this.player(p, colorOf(p.id), info.get(p.id)?.name ?? '', p.id === me, dashCd, world.time);
       this.bullets(world, colorOf);
     }
@@ -246,14 +246,18 @@ export class Renderer {
     }
   }
 
-  private enemy(type: EnemyType, x: number, y: number, hp: number, spawning: boolean, world: WorldSnap): void {
+  private enemy([id, type, x, y, hp, spawning, owner, left]: EnemySnap, color: string, world: WorldSnap): void {
     const { g } = this;
+    const ally = owner !== ROBOT;
+    if (ally && !spawning && left < 3 && world.time % 400 < 130) return; // blinks before it leaves
     const r = ENEMY_R[type];
     let near = { x: ARENA_W / 2, y: ARENA_H / 2 }, best = Infinity;
-    for (const p of world.players) {
-      const d = Math.hypot(p.x - x, p.y - y);
-      if (p.alive && d < best) { best = d; near = p; }
-    }
+    const look = (at: { x: number; y: number }, side: number) => {
+      const d = Math.hypot(at.x - x, at.y - y);
+      if (hostile(world.wave > 0, owner, side) && d < best) { best = d; near = at; }
+    };
+    for (const p of world.players) if (p.alive) look(p, p.id);
+    for (const e of world.enemies) if (e[0] !== id && !e[5]) look({ x: e[2], y: e[3] }, e[6]);
     const spin = type === 'splitter' ? world.time / 700 : Math.atan2(near.y - y, near.x - x);
     const sides = { grunt: 3, gunner: 4, splitter: 6, boss: 8 }[type];
     g.beginPath();
@@ -263,23 +267,23 @@ export class Renderer {
     }
     g.closePath();
     g.lineWidth = 3;
-    g.strokeStyle = ROBOT_COLOR;
+    g.strokeStyle = color;
     if (spawning) {
       g.setLineDash([5, 5]);
       g.stroke();
       g.setLineDash([]);
       return;
     }
-    g.fillStyle = '#7c1f30';
+    g.fillStyle = ally ? '#2b223a' : '#7c1f30';
     g.fill();
     g.stroke();
     disc(g, x + Math.cos(spin) * r * 0.3, y + Math.sin(spin) * r * 0.3, r * 0.3);
-    g.fillStyle = '#ffd9d2';
+    g.fillStyle = ally ? color : '#ffd9d2';
     g.fill();
     if (hp < 1) {
       g.fillStyle = '#4a3d63';
       g.fillRect(x - r, y - r * 1.2 - 12, r * 2, 5);
-      g.fillStyle = ROBOT_COLOR;
+      g.fillStyle = color;
       g.fillRect(x - r, y - r * 1.2 - 12, r * 2 * hp, 5);
     }
   }

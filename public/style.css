@@ -64,7 +64,7 @@ th:first-child, td:first-child { text-align: left; }
 .pair { display: flex; gap: 8px; margin-top: 8px; }
 .pair button { flex: 1; }
 
-#overview { width: min(900px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+#overview { width: min(1140px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 #overview::backdrop { background: rgb(10 7 14 / .75); }
 .overview-box { padding: 0 28px 24px; }
 .overview-box header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 18px 0 10px; background: var(--panel); }

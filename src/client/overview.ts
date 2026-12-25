@@ -1,5 +1,5 @@
 import {
-  BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_SHARE, VAMPIRE_HEAL,
+  ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_SHARE, VAMPIRE_HEAL,
   type TimedBonus,
 } from '../shared/bonuses.ts';
 import { SPEED_BOOST } from '../shared/physics.ts';
@@ -32,6 +32,7 @@ const BONUS_TEXT: Record<PowerType, string> = {
   vampire: `Each kill gives you ${VAMPIRE_HEAL} health back.`,
   berserk: `You deal ${percent(BERSERK_FACTOR - 1)} more damage, but also take ${percent(BERSERK_FACTOR - 1)} more.`,
   shield: 'Blocks the next hit completely.',
+  allies: 'Two robots in your colour appear somewhere and fight for you. Their kills give you points.',
   health: `Restores ${HEAL} health. Lies in the open, not in a crate.`,
 };
 
@@ -59,6 +60,6 @@ export function fillOverview(note: HTMLElement, weapons: HTMLElement, bonuses: H
     + `${PLAYER_KILL_SECONDS} seconds for a player or ${ROBOT_KILL_SECONDS} for a robot. You can combine bonuses.`;
   weapons.replaceChildren(...WEAPON_TYPES.map((w) => row(w, WEAPONS[w].label, ...WEAPON_TEXT[w])));
   bonuses.replaceChildren(...BONUSES.map((b) => row(b, PICKUP_LABEL[b],
-    b in BONUS_SECONDS ? `${BONUS_SECONDS[b as TimedBonus]} seconds` : 'Until it is used', BONUS_TEXT[b])));
+    b in BONUS_SECONDS ? `${BONUS_SECONDS[b as TimedBonus]} seconds` : b === 'allies' ? `${ALLY_SECONDS} seconds` : 'Until it is used', BONUS_TEXT[b])));
   health.replaceChildren(row('health', PICKUP_LABEL.health, 'Instant', BONUS_TEXT.health));
 }

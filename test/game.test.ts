@@ -559,3 +559,96 @@ test('a sniper shot can go through an enemy and a wall', () => {
   run(game, 0.5);
   assert.deepEqual([2, 3].map((id) => game.players.get(id)!.hp), [2, 2]);
 });
+
+/** Hands a player the robot allies, ready to fight. */
+function giveAllies(game: Game, id: number) {
+  const p = game.players.get(id)!;
+  game.powers = [{ id: 999, type: 'allies', x: p.x, y: p.y }];
+  game.step();
+  const allies = game.enemies.filter((e) => e.owner === id);
+  for (const e of allies) e.spawn = 0;
+  return allies;
+}
+
+test('robot allies appear in open space, last 20 seconds and leave with their player', () => {
+  const game = started('deathmatch', [1, 2]);
+  assert.equal(giveAllies(game, 1).length, 2);
+  for (const e of game.enemies) assert.ok(!wallAt(e.x, e.y, e.r, game.walls));
+  for (const e of game.enemies) e.hp = 1000;
+  run(game, 19.5);
+  assert.equal(game.enemies.length, 2);
+  run(game, 1);
+  assert.equal(game.enemies.length, 0);
+  giveAllies(game, 1);
+  game.removePlayer(1);
+  assert.equal(game.enemies.length, 0);
+});
+
+test('allies hunt rivals, spare their owner and score without weapon bonuses', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 100, 60);
+  place(game, 2, 1500, 60);
+  Object.assign(game.players.get(1)!, { berserk: 60, shock: 60 });
+  giveAllies(game, 1);
+  let kill;
+  for (let i = 0; i < 19 / DT && !kill; i++) {
+    game.step();
+    const { events } = game.snapshot();
+    assert.ok(events.every((e) => e.k !== 'hit' || e.v === 2 && e.damage === 1));
+    kill = events.find((e) => e.k === 'kill');
+  }
+  assert.ok(kill?.k === 'kill' && kill.ally && kill.by === 1);
+  assert.equal(game.players.get(1)!.score, 1);
+  assert.equal(game.players.get(1)!.hp, 5);
+});
+
+test('shots pass through your own allies, but rivals can destroy them for no points', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 300, 100);
+  place(game, 2, 700, 100).shield = true;
+  const [ally, other] = giveAllies(game, 1);
+  game.enemies = [ally];
+  other.hp = 0;
+  const hold = () => Object.assign(ally, { x: 450, y: 100, hp: 1, cooldown: 9 });
+  hold();
+  game.input(1, idle(1, { fire: true }));
+  for (let i = 0; i < 60; i++) { hold(); game.step(); }
+  assert.equal(game.players.get(2)!.shield, false, 'flew on to the rival');
+  hold();
+  game.input(2, idle(1, { fire: true, aim: Math.PI }));
+  for (let i = 0; i < 60 && game.enemies.length; i++) game.step();
+  assert.equal(game.enemies.length, 0);
+  assert.equal(game.players.get(2)!.score, 0);
+});
+
+test('in co-op, allies fight wild robots, spare teammates and never hold up a wave', () => {
+  const game = started('coop', [1, 2]);
+  place(game, 1, 100, 60);
+  place(game, 2, 200, 60);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  game.spawnEnemy('grunt', { x: 1400, y: 820 });
+  const wild = game.enemies[0];
+  Object.assign(wild, { spawn: 0, speed: 0 });
+  const allies = giveAllies(game, 1);
+  for (const p of game.players.values()) Object.assign(p, { safe: 0 });
+  for (let i = 0; i < 15 / DT && wild.hp > 0; i++) game.step();
+  assert.ok(wild.hp <= 0, 'allies cleared it');
+  assert.equal(game.players.get(1)!.score, 1);
+  assert.deepEqual([game.players.get(1)!.hp, game.players.get(2)!.hp], [5, 5]);
+  assert.ok(allies.some((e) => e.hp > 0));
+  run(game, 3.2);
+  assert.equal(game.wave, 2);
+});
+
+test('wild robots go for allies too', () => {
+  const game = started('coop', [1]);
+  place(game, 1, 100, 60);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  game.spawnEnemy('grunt', { x: 1000, y: 820 });
+  const wild = game.enemies[0];
+  Object.assign(wild, { spawn: 0, hp: 1000 });
+  const allies = giveAllies(game, 1);
+  Object.assign(allies[0], { x: 900, y: 820 });
+  run(game, 3);
+  assert.ok(allies[0].hp < 4);
+});

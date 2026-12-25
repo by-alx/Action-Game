@@ -48,7 +48,7 @@ export class Interpolator {
       }),
       enemies: b.enemies.map((x) => {
         const q = enemies.get(x[0]);
-        return q ? [x[0], x[1], lerp(q[2], x[2], k), lerp(q[3], x[3], k), x[4], x[5]] : x;
+        return q ? [x[0], x[1], lerp(q[2], x[2], k), lerp(q[3], x[3], k), x[4], x[5], x[6], x[7]] : x;
       }),
     };
   }
