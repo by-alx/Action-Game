@@ -54,3 +54,5 @@ export const FLAME_R = 13;
 export const KATANA_REACH = 85;
 /** Half the width of a swing, in radians. */
 export const KATANA_ARC = 1.1;
+/** How long a swing sends shots back. */
+export const REFLECT_SECONDS = 0.12;

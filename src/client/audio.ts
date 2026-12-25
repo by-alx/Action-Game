@@ -42,6 +42,7 @@ export const shotSounds: Record<WeaponType, () => void> = {
 
 export const sounds = {
   bounce: () => tone('sine', 900 + Math.random() * 500, 700, 0.06, 0.04),
+  reflect: () => { tone('triangle', 2100, 1500, 0.22, 0.12); tone('sine', 3200, 2600, 0.12, 0.05); },
   hit: () => tone('sawtooth', 240, 90, 0.12, 0.07),
   block: () => tone('triangle', 500, 1100, 0.18, 0.1),
   dash: () => tone('sine', 200, 620, 0.14, 0.06),

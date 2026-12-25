@@ -13,8 +13,8 @@ import {
   ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
-  BLAST_RADIUS, BOW_DRAW_SECONDS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, ROBOT_KILL_SECONDS, WEAPONS,
-  WEAPON_PICKUPS, WEAPON_SECONDS, WEAPON_TYPES, arrow, type WeaponType,
+  BLAST_RADIUS, BOW_DRAW_SECONDS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, REFLECT_SECONDS,
+  ROBOT_KILL_SECONDS, WEAPONS, WEAPON_PICKUPS, WEAPON_SECONDS, WEAPON_TYPES, arrow, type WeaponType,
 } from '../shared/weapons.ts';
 import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 
@@ -43,6 +43,8 @@ interface Player extends Mover {
   weapon: WeaponType; weaponLeft: number;
   /** How far the bow is drawn, 0 to 1. */
   draw: number;
+  /** Seconds left in which the katana swing reflects shots. */
+  reflect: number;
   shield: boolean; triple: number; bounce: number; shock: number; vampire: number; berserk: number;
   score: number; deaths: number;
   queue: Input[]; budget: number; ack: number;
@@ -91,6 +93,12 @@ const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
 };
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
+/** Whether something of radius r is within a katana swing. */
+function inSwing(p: Player, at: Vec, r: number): boolean {
+  if (dist(p, at) > KATANA_REACH + r) return false;
+  const off = Math.atan2(at.y - p.y, at.x - p.x) - p.aim;
+  return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < KATANA_ARC;
+}
 const power = (p: Player) => (p.berserk > 0 ? BERSERK_FACTOR : 1);
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -135,7 +143,7 @@ export class Game {
   addPlayer(id: number, waiting = false): void {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
-      safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, draw: 0, shield: false, triple: 0, bounce: 0,
+      safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, draw: 0, reflect: 0, shield: false, triple: 0, bounce: 0,
       shock: 0, vampire: 0, berserk: 0,
       score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
     };
@@ -224,6 +232,7 @@ export class Game {
     p.safe = Math.max(0, p.safe - DT);
     p.immune = Math.max(0, p.immune - DT);
     p.fireCd = Math.max(0, p.fireCd - DT);
+    p.reflect = Math.max(0, p.reflect - DT);
     // Speed and double dash run on inputs instead, in stepMover, so clients can predict them.
     for (const b of ['triple', 'bounce', 'shock', 'vampire', 'berserk'] as const) p[b] = Math.max(0, p[b] - DT);
     p.weaponLeft = Math.max(0, p.weaponLeft - DT);
@@ -293,11 +302,8 @@ export class Game {
   /** A katana hits everything in an arc in front of the player, but not through walls. */
   private swing(p: Player): void {
     const { damage } = WEAPONS.katana;
-    const inArc = (at: Vec, r: number) => {
-      if (dist(p, at) > KATANA_REACH + r) return false;
-      const off = Math.atan2(at.y - p.y, at.x - p.x) - p.aim;
-      return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < KATANA_ARC;
-    };
+    p.reflect = REFLECT_SECONDS;
+    const inArc = (at: Vec, r: number) => inSwing(p, at, r);
     const reaches = (at: Vec, r: number) => inArc(at, r) && clearPath(p, at, 1, this.walls);
     const players = [...this.players.values()].filter((q) => this.hostile(p.id, q.id) && q.alive && reaches(q, PLAYER_R));
     const enemies = this.enemies.filter((e) => this.hostile(p.id, e.owner) && inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
@@ -444,9 +450,25 @@ export class Game {
         b.bounced = true;
       }
     }
-    if (!this.bulletHits(b)) return true;
+    if (this.reflected(b) || !this.bulletHits(b)) return true;
     if (b.weapon === 'rocket') this.explode(b);
     return false;
+  }
+
+  /** A swinging katana sends enemy shots where its player aims, and they become that player's. Flames can't be struck. */
+  private reflected(b: Bullet): boolean {
+    if (b.weapon === 'flame' || b.inside) return false;
+    const p = [...this.players.values()].find((q) => q.alive && q.reflect > 0 && this.hostile(q.id, b.owner)
+      && inSwing(q, b, BULLET_R) && clearPath(q, b, 1, this.walls));
+    if (!p) return false;
+    const speed = Math.hypot(b.vx, b.vy);
+    Object.assign(b, {
+      vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, owner: p.id, ally: false,
+      life: WEAPONS[b.weapon].life, bounced: false, bouncesLeft: p.bounce > 0 ? BOUNCES_BOOSTED : 0,
+      dealt: new Map(), passed: new Set(),
+    });
+    this.events.push({ k: 'reflect', x: Math.round(b.x), y: Math.round(b.y), by: p.id });
+    return true;
   }
 
   /** Whether someone stopped it. Players' shots never hit themselves or co-op teammates. */

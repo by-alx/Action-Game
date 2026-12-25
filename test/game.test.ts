@@ -711,3 +711,52 @@ test('a drawn bow is lost with the weapon or on death', () => {
   assert.equal(game.players.get(1)!.draw, 0);
   assert.equal(game.bullets.length, 0);
 });
+
+/** Player 2 fires at player 1, who has a katana and faces `aim`. */
+function duel(weapon: WeaponType, swings: boolean, aim: number, mode: 'deathmatch' | 'coop' = 'deathmatch') {
+  const game = started(mode, [1, 2]);
+  place(game, 1, 200, 100);
+  place(game, 2, 460, 100);
+  arm(game, 1, 'katana');
+  arm(game, 2, weapon);
+  let reflects = 0;
+  game.input(2, idle(1, { fire: true, aim: Math.PI }));
+  for (let seq = 1; seq < 90; seq++) {
+    const near = game.bullets.some((b) => b.owner === 2 && b.x < 290);
+    game.input(1, idle(seq, { aim, fire: swings && near }));
+    game.step();
+    reflects += game.snapshot().events.filter((e) => e.k === 'reflect').length;
+  }
+  return { reflects, hp: [game.players.get(1)!.hp, game.players.get(2)!.hp] };
+}
+
+test('a katana swing sends shots back at the shooter, fast ones and rockets too', () => {
+  assert.deepEqual(duel('pistol', true, 0), { reflects: 1, hp: [5, 4] });
+  assert.deepEqual(duel('sniper', true, 0), { reflects: 1, hp: [5, 2] });
+  assert.deepEqual(duel('rocket', true, 0), { reflects: 1, hp: [5, 2] });
+});
+
+test('a katana reflects only while swinging, and only in front', () => {
+  assert.deepEqual(duel('pistol', false, 0), { reflects: 0, hp: [4, 5] });
+  assert.deepEqual(duel('pistol', true, Math.PI), { reflects: 0, hp: [4, 5] });
+  assert.equal(duel('pistol', true, 0, 'coop').reflects, 0, "a teammate's shot");
+});
+
+test('in co-op, a reflected robot shot hurts robots and does not bounce', () => {
+  const game = started('coop', [1]);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  place(game, 1, 200, 100);
+  arm(game, 1, 'katana');
+  game.spawnEnemy('gunner', { x: 460, y: 100 });
+  const robot = game.enemies[0];
+  let reflected;
+  for (let seq = 1; seq < 200 && robot.hp === 2; seq++) {
+    Object.assign(robot, { x: 460, y: 100, spawn: 0, cooldown: seq === 1 ? 0 : 9 });
+    game.input(1, idle(seq, { fire: game.bullets.some((b) => b.owner === -1 && b.x < 290) }));
+    game.step();
+    reflected ??= game.bullets.find((b) => b.owner === 1);
+  }
+  assert.equal(robot.hp, 1);
+  assert.equal(reflected?.bouncesLeft, 0);
+  assert.equal(game.players.get(1)!.hp, 5);
+});

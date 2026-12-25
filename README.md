@@ -17,7 +17,7 @@ Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy
 | Bow | Hold to draw, release to shoot: 0.5 to 3 damage, full power after 0.8 seconds |
 | Rocket launcher | 1 to 3 splash damage to every enemy nearby, and to you |
 | Flamethrower | Heavy damage at short range |
-| Katana | 2 damage to everything in front of you |
+| Katana | 2 damage to everything in front of you. Swinging at a shot sends it where you aim, except flames |
 
 Crates can also hold a bonus. They last 10 seconds unless noted and can be combined:
 

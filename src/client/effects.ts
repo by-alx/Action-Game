@@ -87,6 +87,11 @@ export class Effects {
         break;
       }
       case 'bounce': this.spray('streak', 5, e.x, e.y, 300, '#ffe9b8', 2, 0.22); break;
+      case 'reflect':
+        this.flash(e.x, e.y, 60, 0.16, '#ffffff');
+        this.wave(e.x, e.y, 38, 0.22, colorOf(e.by), 4);
+        this.spray('streak', 12, e.x, e.y, 520, '#ffffff', 2.5, 0.25);
+        break;
       case 'hit':
         if (e.v !== ROBOT) this.struck.set(e.v, 0.12);
         this.flash(e.x, e.y, 40, 0.12, '#ffffff');

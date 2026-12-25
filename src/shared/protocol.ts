@@ -22,6 +22,8 @@ export const hostile = (coop: boolean, a: number, b: number): boolean =>
 export type GameEvent =
   | { k: 'fire'; x: number; y: number; by: number; w: WeaponType; aim: number }
   | { k: 'bounce'; x: number; y: number }
+  /** A katana sent a shot back. */
+  | { k: 'reflect'; x: number; y: number; by: number }
   | { k: 'hit'; x: number; y: number; v: number; damage: number }
   | { k: 'blast'; x: number; y: number }
   /** Lightning from one point to the next. */

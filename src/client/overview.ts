@@ -16,12 +16,12 @@ const WEAPON_TEXT: Record<WeaponType, [stats: string, text: string]> = {
   pistol: [`${WEAPONS.pistol.damage} damage, ${rate('pistol')} shots/s`, 'What you start with. It never runs out.'],
   mp: [`${WEAPONS.mp.damage} damage, ${rate('mp')} shots/s`, 'Fast but slightly inaccurate.'],
   sniper: [`${WEAPONS.sniper.damage} damage, ${rate('sniper')} shots/s`,
-    'Goes through one wall and one enemy, and also hits whoever is behind.'],
+    'Goes through one wall, and through one enemy into the next.'],
   bow: [`${BOW_MIN_DAMAGE} to ${WEAPONS.bow.damage} damage`, `Hold to draw, release to shoot. Full power after ${BOW_DRAW_SECONDS} seconds.`],
   rocket: [`Up to ${WEAPONS.rocket.damage} damage, ${rate('rocket')} shots/s`,
     'The blast hurts every enemy nearby, but also you. Walls give cover.'],
   flame: [`${WEAPONS.flame.damage} damage per flame, continuous`, 'Burns anything close by. Short range.'],
-  katana: [`${WEAPONS.katana.damage} damage, ${rate('katana')} swings/s`, 'Hits everything in front of you at arm’s length.'],
+  katana: [`${WEAPONS.katana.damage} damage, ${rate('katana')} swings/s`, 'Short reach. Swing at shots to send them where you aim (not flames).'],
 };
 
 const BONUS_TEXT: Record<PowerType, string> = {
