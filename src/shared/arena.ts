@@ -22,7 +22,7 @@ export const BORDER: Rect[] = [
   cells(0, 1, 1, ROWS - 2), cells(COLS - 1, 1, 1, ROWS - 2),
 ];
 
-/** A beam from top to bottom that sweeps between two x positions. */
+/** Beams from top and bottom that sweep between two x positions and stop at permanent walls. */
 export interface Laser { from: number; to: number }
 
 /** All walls sit on the cell grid; enemy pathfinding relies on that. */
@@ -73,14 +73,14 @@ const classic: ArenaMap = {
 const COURTYARD = [
   '####################',
   '#...................',
-  '#..S......o.........',
-  '#.................o.',
+  '#..S................',
+  '#...............o...',
   '#......##%%%##......',
-  '#....o.#............',
-  '#......#........o...',
+  '#......#............',
+  '#......#...........o',
   '#..%...%..o.........',
-  '#..%...%...........o',
-  '#..%...%.....####...',
+  '#..%...%....#.#.##..',
+  '#..%...%....#.#.##o.',
   '#..%.........%......',
 ];
 const find = (sign: string): Rect[] => COURTYARD.flatMap((row, y) =>
@@ -93,7 +93,7 @@ const courtyard: ArenaMap = {
   // All outside the laser's reach.
   spawns: [...find('S').map(centre), { x: 80, y: 440 }, { x: 1520, y: 440 }, { x: 420, y: 440 }, { x: 1180, y: 440 }],
   spots: find('o').map(centre),
-  laser: { from: 580, to: 1020 },
+  laser: { from: 620, to: 980 },
 };
 
 export const MAPS = { classic, courtyard };

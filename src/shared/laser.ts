@@ -1,4 +1,4 @@
-import type { Laser } from './arena.ts';
+import { ARENA_H, BORDER, CELL, type Laser, type Rect } from './arena.ts';
 
 export const LASER_DAMAGE = 4;
 /** Half the beam's width. */
@@ -22,4 +22,12 @@ export function laserAt({ from, to }: Laser, time: number): { x: number; state: 
   const x = from + (to - from) * (sweep < 0.5 ? sweep * 2 : 2 - sweep * 2);
   const phase = t % (OFF_SECONDS + ON_SECONDS);
   return { x, state: phase >= OFF_SECONDS ? 'on' : phase >= OFF_SECONDS - WARNING_SECONDS ? 'warning' : 'off' };
+}
+
+/** The stretches a beam at `x` covers, as [top, bottom]: all the way, or from either end up to a wall. */
+export function beams(walls: Rect[], x: number): [number, number][] {
+  const top = CELL, bottom = ARENA_H - CELL;
+  const inWay = walls.filter((w) => !BORDER.includes(w) && x > w.x && x < w.x + w.w);
+  if (inWay.length === 0) return [[top, bottom]];
+  return [[top, Math.min(...inWay.map((w) => w.y))], [Math.max(...inWay.map((w) => w.y + w.h)), bottom]];
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAPS, crateRect, type ArenaMap } from '../src/shared/arena.ts';
-import { laserAt } from '../src/shared/laser.ts';
+import { beams, laserAt } from '../src/shared/laser.ts';
 import type { WeaponType } from '../src/shared/weapons.ts';
 import { DASH_COOLDOWN, DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
@@ -916,9 +916,9 @@ test('the courtyard follows its drawing', () => {
     '#.S..................................S.#',
     '#......##%%%##............##%%%##......#',
     '#......#........................#......#',
-    '#..%...%.....####......####.....%...%..#',
+    '#..%...%....#.#.##....##.#.#....%...%..#',
     '#..%.........%............%.........%..#',
-    '#..%...%.....####......####.....%...%..#',
+    '#..%...%....#.#.##....##.#.#....%...%..#',
     '#......#........................#......#',
     '#......##%%%##............##%%%##......#',
     '#.S..................................S.#',
@@ -958,7 +958,7 @@ test('the laser sweeps within its range, rests at first, warns and switches on a
   assert.ok(laserAt(laser, 3.5).x > 800, 'heads right first');
 });
 
-test('the laser deals 4 damage once per second, also behind walls, and nobody scores', () => {
+test('the laser deals 4 damage once per second, and nobody scores', () => {
   const { game, x } = lasered('deathmatch', [1, 2]);
   const stay = () => place(game, 1, x(), 100);
   for (let i = 0; i < 30; i++) { stay(); game.step(); }
@@ -997,7 +997,7 @@ test('the laser hurts nobody while off, on the classic map, or during a dash; sh
 
 test('the laser hurts robots too', () => {
   const { game, x } = lasered('coop', [1]);
-  game.spawnEnemy('boss', { x: 800, y: 440 });
+  game.spawnEnemy('boss', { x: 800, y: 200 });
   const boss = game.enemies[0];
   Object.assign(boss, { spawn: 0, speed: 0, cooldown: 99 });
   for (let i = 0; i < 20; i++) { boss.x = x(); game.step(); }
@@ -1027,4 +1027,27 @@ test('no spot in the reach of the laser stays safe for long', () => {
     }
     assert.ok(longest < 12, `${x}: ${longest}`);
   }
+});
+
+test('the thick walls stop the laser, so between them is safe, but not above, below or beside', () => {
+  const over = [660, 700, 900, 940]; // the thick walls span 640-720 and 880-960
+  for (const x of over) assert.deepEqual(beams(MAPS.courtyard.walls, x), [[40, 320], [560, 840]]);
+  for (const x of [620, 740, 800, 860, 980]) assert.deepEqual(beams(MAPS.courtyard.walls, x), [[40, 840]]);
+  for (const [y, hp] of [[440, 5], [300, 1], [580, 1]]) {
+    const { game, x } = lasered('deathmatch', [1]);
+    for (let i = 0; i < 120 && x() > 890; i++) {
+      if (x() < 940) place(game, 1, x(), y);
+      game.step();
+    }
+    assert.equal(game.players.get(1)!.hp, hp, `at y ${y}`);
+  }
+});
+
+test('the courtyard has two pickup spots per side, and the rest where the laser hits', () => {
+  const { spots, laser, walls } = MAPS.courtyard;
+  const inReach = spots.filter((s) => s.x >= laser!.from && s.x <= laser!.to
+    && beams(walls, s.x).some(([top, bottom]) => s.y > top && s.y < bottom));
+  const sides = spots.filter((s) => !inReach.includes(s));
+  assert.equal(inReach.length, 12);
+  assert.deepEqual([sides.filter((s) => s.x < 800).length, sides.filter((s) => s.x > 800).length], [2, 2]);
 });

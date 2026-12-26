@@ -5,7 +5,7 @@ import {
   ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, PICKUP_SECONDS, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
   VAMPIRE_HEAL, WAVE_HEAL, type TimedBonus,
 } from '../shared/bonuses.ts';
-import { COUNTDOWN, LASER_DAMAGE, LASER_PAUSE, LASER_R, laserAt } from '../shared/laser.ts';
+import { COUNTDOWN, LASER_DAMAGE, LASER_PAUSE, LASER_R, beams, laserAt } from '../shared/laser.ts';
 import {
   BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Flight, type Input, type Mover,
@@ -633,7 +633,7 @@ export class Game {
 
   // --- laser ---
 
-  /** Hurts everyone it touches, robots too, straight through walls. Dashing and shields help as usual. */
+  /** Hurts everyone it touches, robots too. Permanent walls stop it. Dashing and shields help as usual. */
   private stepLaser(): void {
     if (!this.map.laser) return;
     for (const [t, left] of this.lasered) {
@@ -645,7 +645,9 @@ export class Game {
     if (on && !this.laserOn) this.events.push({ k: 'laser' });
     this.laserOn = on;
     if (!on) return;
-    const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && Math.abs(t.x - x) < r + LASER_R;
+    const parts = beams(this.map.walls, x);
+    const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && Math.abs(t.x - x) < r + LASER_R
+      && parts.some(([top, bottom]) => t.y + r > top && t.y - r < bottom);
     for (const p of this.players.values()) {
       if (touches(p, PLAYER_R) && this.hurtPlayer(p, { by: LASER, damage: LASER_DAMAGE, bounced: false, weapon: null })) this.lasered.set(p, LASER_PAUSE);
     }
