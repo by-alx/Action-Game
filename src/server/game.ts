@@ -5,7 +5,7 @@ import {
   ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, PICKUP_SECONDS, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
   VAMPIRE_HEAL, WAVE_HEAL, type TimedBonus,
 } from '../shared/bonuses.ts';
-import { COUNTDOWN, LASER_DAMAGE, LASER_PAUSE, LASER_R, beams, laserAt } from '../shared/laser.ts';
+import { COUNTDOWN, LASER_DAMAGE, LASER_PAUSE, LASER_R, beam, laserAt } from '../shared/laser.ts';
 import {
   BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Flight, type Input, type Mover,
@@ -640,14 +640,14 @@ export class Game {
       if (left > DT) this.lasered.set(t, left - DT);
       else this.lasered.delete(t);
     }
-    const { x, state } = laserAt(this.map.laser, this.time);
+    const { x, state, end } = laserAt(this.map.laser, this.time);
     const on = state === 'on';
     if (on && !this.laserOn) this.events.push({ k: 'laser' });
     this.laserOn = on;
     if (!on) return;
-    const parts = beams(this.map.walls, x);
+    const [top, bottom] = beam(this.map.walls, x, end);
     const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && Math.abs(t.x - x) < r + LASER_R
-      && parts.some(([top, bottom]) => t.y + r > top && t.y - r < bottom);
+      && t.y + r > top && t.y - r < bottom;
     for (const p of this.players.values()) {
       if (touches(p, PLAYER_R) && this.hurtPlayer(p, { by: LASER, damage: LASER_DAMAGE, bounced: false, weapon: null })) this.lasered.set(p, LASER_PAUSE);
     }

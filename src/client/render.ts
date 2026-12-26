@@ -1,5 +1,5 @@
 import { ARENA_H, ARENA_W, BRICK_HP, CELL, CRATE_HP, MAPS, crateRect, type ArenaMap, type Laser, type Rect } from '../shared/arena.ts';
-import { LASER_R, beams, laserAt } from '../shared/laser.ts';
+import { LASER_R, beam, laserAt } from '../shared/laser.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
@@ -131,14 +131,15 @@ export class Renderer {
     for (const w of this.map.walls) g.fillRect(w.x, w.y, w.w, w.h);
   }
 
-  /** Its two emitters show where it is even when it's off. */
+  /** Its two emitters show where it is even when it's off; the one it comes from lights up. */
   private laser(laser: Laser, time: number): void {
     const { g } = this;
-    const { x, state } = laserAt(laser, time);
+    const { x, state, end } = laserAt(laser, time);
     const top = CELL / 2, bottom = ARENA_H - CELL / 2;
     const line = (from: number, y1: number, to: number, y2: number) => { g.beginPath(); g.moveTo(from, y1); g.lineTo(to, y2); g.stroke(); };
-    const parts = beams(this.map.walls, x);
-    const beam = () => { for (const [y1, y2] of parts) line(x, y1 === CELL ? top : y1, x, y2 === ARENA_H - CELL ? bottom : y2); };
+    const reach = beam(this.map.walls, x, end);
+    const [start, stop] = end === 'top' ? [top, reach[1]] : [bottom, reach[0]];
+    const ray = () => line(x, start, x, stop);
     g.lineCap = 'round';
     g.lineWidth = 6;
     g.strokeStyle = '#2b223a';
@@ -150,27 +151,24 @@ export class Renderer {
       for (const [width, color] of [[70, '#ff2a4a14'], [40, '#ff2a4a28'], [LASER_R * 2 + 6, '#ff3355aa']] as const) {
         g.lineWidth = width * flicker;
         g.strokeStyle = color;
-        beam();
+        ray();
       }
       g.globalCompositeOperation = 'source-over';
       g.lineWidth = LASER_R;
       g.strokeStyle = '#ffe9ee';
-      beam();
+      ray();
       // It burns where a wall stops it.
-      if (parts.length > 1) {
-        for (const y of [parts[0][1], parts[1][0]]) {
-          this.burst(x, y, 1, 220, '#ffb0bd', 4);
-          disc(g, x, y, 9 * flicker);
-          g.fillStyle = '#ffe9ee';
-          g.fill();
-        }
-      }
+      this.burst(x, stop, 1, 220, '#ffb0bd', 4);
+      disc(g, x, stop, 9 * flicker);
+      g.fillStyle = '#ffe9ee';
+      g.fill();
     } else if (state === 'warning') {
       g.globalAlpha = 0.45 + 0.35 * Math.sin(time * 30);
       g.lineWidth = 3;
       g.strokeStyle = '#ff5570';
       g.setLineDash([4, 14]);
-      beam();
+      g.lineDashOffset = -time * 90; // runs the way the beam will go
+      ray();
       g.setLineDash([]);
       g.globalAlpha = 1;
     }
@@ -179,7 +177,7 @@ export class Renderer {
       g.fillStyle = '#100c16';
       g.fill();
       g.lineWidth = 4;
-      g.strokeStyle = state === 'off' ? '#8a4a5a' : '#ff5570';
+      g.strokeStyle = state !== 'off' && y === start ? '#ff5570' : '#8a4a5a';
       g.stroke();
     }
   }

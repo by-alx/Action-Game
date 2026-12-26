@@ -22,7 +22,7 @@ export const BORDER: Rect[] = [
   cells(0, 1, 1, ROWS - 2), cells(COLS - 1, 1, 1, ROWS - 2),
 ];
 
-/** Beams from top and bottom that sweep between two x positions and stop at permanent walls. */
+/** A beam that sweeps between two x positions, comes from the top and the bottom in turn, and stops at permanent walls. */
 export interface Laser { from: number; to: number }
 
 /** All walls sit on the cell grid; enemy pathfinding relies on that. */
