@@ -917,10 +917,10 @@ test('the courtyard follows its drawing', () => {
     '#......##%%%##............##%%%##......#',
     '#......#........................#......#',
     '#..%...%........................%...%..#',
-    '#..%...%.....#.#.##..##.#.#.....%...%..#',
+    '#..%...%.....#..#..##..#..#.....%...%..#',
     '#..%.........%............%.........%..#',
     '#..%.........%............%.........%..#',
-    '#..%...%.....##.##....##.##.....%...%..#',
+    '#..%...%.....##..##..##..##.....%...%..#',
     '#..%...%........................%...%..#',
     '#......#........................#......#',
     '#......##%%%##............##%%%##......#',
@@ -938,8 +938,8 @@ test('the courtyard follows its drawing', () => {
 });
 
 /** A courtyard match, just as the laser switches on for the first time. */
-function lasered(mode: 'deathmatch' | 'coop', ids: number[]): { game: Game; x: () => number } {
-  const game = started(mode, ids, MAPS.courtyard);
+function lasered(mode: 'deathmatch' | 'coop', ids: number[], map: ArenaMap = MAPS.courtyard): { game: Game; x: () => number } {
+  const game = started(mode, ids, map);
   Object.assign(game, { wave: 1, spawnQueue: [], time: 5.99 });
   for (const id of ids) place(game, id, 60 + id * 30, 60);
   return { game, x: () => laserAt(MAPS.courtyard.laser!, game.time).x };
@@ -1034,23 +1034,24 @@ test('no spot in the reach of the laser stays safe for long', () => {
 
 test('the solid walls in the centre stop the laser from above and below', () => {
   const { walls } = MAPS.courtyard;
-  // The upper wide wall spans 680-760, the lower one 640-720; the right side mirrors them.
-  for (const x of [700, 900]) assert.deepEqual(beams(walls, x), [[40, 360], [520, 840]]);
-  for (const x of [630, 740, 860, 970]) assert.deepEqual(beams(walls, x), [[40, 360], [400, 840]]);
-  for (const x of [660, 940]) assert.deepEqual(beams(walls, x), [[40, 480], [520, 840]]);
-  for (const x of [780, 800, 820]) assert.deepEqual(beams(walls, x), [[40, 840]]);
-  const follow = (y: number, from: number, to: number) => {
-    const { game, x } = lasered('deathmatch', [1]);
-    for (let i = 0; i < 120 && x() > from; i++) {
-      if (x() < to) place(game, 1, x(), y);
+  for (const x of [660, 800, 940]) assert.deepEqual(beams(walls, x), [[40, 360], [400, 840]], 'upper row');
+  for (const x of [700, 740, 860, 900]) assert.deepEqual(beams(walls, x), [[40, 480], [520, 840]], 'lower row');
+  for (const x of [630, 970]) assert.deepEqual(beams(walls, x), [[40, 840]], 'gaps');
+  // With a second wall right below an upper one, the space between them is out of reach.
+  const map = { ...MAPS.courtyard, walls: [...walls, { x: 920, y: 480, w: 40, h: 40 }] };
+  assert.deepEqual(beams(map.walls, 940), [[40, 360], [520, 840]]);
+  const follow = (y: number, on = map) => {
+    const { game, x } = lasered('deathmatch', [1], on);
+    for (let i = 0; i < 120 && x() > 924; i++) {
+      if (x() < 956) place(game, 1, x(), y);
       game.step();
     }
     return game.players.get(1)!.hp;
   };
-  assert.equal(follow(440, 884, 916), 5, 'between two walls');
-  assert.equal(follow(440, 850, 875), 1, 'open below');
-  assert.equal(follow(340, 884, 916), 1, 'above');
-  assert.equal(follow(540, 884, 916), 1, 'below');
+  assert.equal(follow(440), 5, 'between two walls');
+  assert.equal(follow(340), 1, 'above');
+  assert.equal(follow(540), 1, 'below');
+  assert.equal(follow(440, MAPS.courtyard), 1, 'open from below');
 });
 
 test('the courtyard has two pickup spots per side, and the rest where the laser hits', () => {

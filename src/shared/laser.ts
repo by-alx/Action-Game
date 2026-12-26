@@ -27,7 +27,7 @@ export function laserAt({ from, to }: Laser, time: number): { x: number; state: 
 /** The stretches a beam at `x` covers, as [top, bottom]: all the way, or from either end up to a wall. */
 export function beams(walls: Rect[], x: number): [number, number][] {
   const top = CELL, bottom = ARENA_H - CELL;
-  const inWay = walls.filter((w) => !BORDER.includes(w) && x > w.x && x < w.x + w.w);
+  const inWay = walls.filter((w) => !BORDER.includes(w) && x >= w.x && x < w.x + w.w);
   if (inWay.length === 0) return [[top, bottom]];
   return [[top, Math.min(...inWay.map((w) => w.y))], [Math.max(...inWay.map((w) => w.y + w.h)), bottom]];
 }

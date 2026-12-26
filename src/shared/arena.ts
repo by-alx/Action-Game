@@ -85,10 +85,10 @@ const COURTYARD = [
 ];
 /** The left half of the centre, whose top and bottom differ. The right half mirrors it. */
 const CENTRE = [
-  '#.#.##',
-  '%.....',
-  '%.....',
-  '##.##.',
+  '#..#..#',
+  '%......',
+  '%......',
+  '##..##.',
 ];
 const CENTRE_X = 13, CENTRE_Y = 9;
 const find = (sign: string): Rect[] => COURTYARD.flatMap((row, y) =>
