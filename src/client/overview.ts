@@ -1,5 +1,5 @@
 import {
-  ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_SHARE, VAMPIRE_HEAL,
+  ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, PICKUP_SECONDS, SHOCK_JUMPS, SHOCK_SHARE, VAMPIRE_HEAL,
   type TimedBonus,
 } from '../shared/bonuses.ts';
 import { SPEED_BOOST } from '../shared/physics.ts';
@@ -61,7 +61,7 @@ function row(type: PickupType | 'pistol', name: string, stats: string, text: str
 }
 
 export function fillOverview(note: HTMLElement, weapons: HTMLElement, bonuses: HTMLElement, health: HTMLElement): void {
-  note.textContent = `You have ${MAX_HP} health. Shoot crates open to find weapons and bonuses. Weapons last ${WEAPON_SECONDS} seconds; a kill adds `
+  note.textContent = `You have ${MAX_HP} health. Shoot crates open to find weapons and bonuses, and grab them within ${PICKUP_SECONDS} seconds. Weapons last ${WEAPON_SECONDS} seconds; a kill adds `
     + `${PLAYER_KILL_SECONDS} seconds for a player or ${ROBOT_KILL_SECONDS} for a robot. You can combine bonuses.`;
   weapons.replaceChildren(...WEAPON_TYPES.map((w) => row(w, WEAPONS[w].label, ...WEAPON_TEXT[w])));
   bonuses.replaceChildren(...BONUSES.map((b) => row(b, PICKUP_LABEL[b],

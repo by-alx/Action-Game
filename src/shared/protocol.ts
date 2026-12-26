@@ -49,8 +49,8 @@ export interface PlayerSnap {
 export type BulletSnap = [number, number, number, number, number];
 /** [id, type, x, y, health 0..1, 1 while still materialising, owner, seconds left for allies] */
 export type EnemySnap = [number, EnemyType, number, number, number, 0 | 1, number, number];
-/** [id, type, x, y] */
-export type PowerSnap = [number, PickupType, number, number];
+/** [id, type, x, y, seconds until it vanishes, or 0 if it stays] */
+export type PowerSnap = [number, PickupType, number, number, number];
 
 /** [id, x, y, health]. What's inside stays secret until it breaks. */
 export type CrateSnap = [number, number, number, number];

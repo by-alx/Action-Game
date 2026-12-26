@@ -2,7 +2,7 @@ import { ARENA_H, ARENA_W, CELL } from '../shared/arena.ts';
 import { PLAYER_R } from '../shared/physics.ts';
 import { ROBOT, type GameEvent, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, WEAPON_TYPES } from '../shared/weapons.ts';
-import { disc, pickupColor } from './icons.ts';
+import { blinkedOut, disc, pickupColor } from './icons.ts';
 
 type Kind = 'streak' | 'shard' | 'smoke';
 interface Bit { kind: Kind; x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; turn: number; spin: number }
@@ -185,7 +185,7 @@ export class Effects {
     const pulse = 0.85 + 0.15 * Math.sin(world.time / 260);
     for (const p of world.players) if (p.alive) this.glow(p.x, p.y, 70, colorOf(p.id), 0.26);
     for (const e of world.enemies) if (!e[5]) this.glow(e[2], e[3], e[1] === 'boss' ? 150 : 55, colorOf(e[6]), 0.25);
-    for (const u of world.powers) this.glow(u[2], u[3], 62 * pulse, pickupColor(u[1]), 0.35);
+    for (const u of world.powers) if (!blinkedOut(u[4], world.time)) this.glow(u[2], u[3], 62 * pulse, pickupColor(u[1]), 0.35);
     for (const c of world.crates) this.glow(c[1], c[2], 55, '#ffd23f', 0.15);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;

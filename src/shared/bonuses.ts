@@ -19,3 +19,7 @@ export const ALLY_SECONDS = 20;
 export const VAMPIRE_HEAL = 1;
 /** What a health pickup restores. */
 export const HEAL = 2;
+/** What a cleared co-op wave restores. Fallen players come back with just this. */
+export const WAVE_HEAL = 2;
+/** How long a pickup from a crate lies around. */
+export const PICKUP_SECONDS = 10;

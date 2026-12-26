@@ -2,8 +2,8 @@ import {
   ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
-  ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
-  VAMPIRE_HEAL, type TimedBonus,
+  ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, PICKUP_SECONDS, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
+  VAMPIRE_HEAL, WAVE_HEAL, type TimedBonus,
 } from '../shared/bonuses.ts';
 import {
   BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
@@ -97,7 +97,11 @@ interface Enemy {
 /** Hides a weapon or bonus until someone destroys it. */
 interface Crate { id: number; x: number; y: number; rect: Rect; hp: number; type: PickupType }
 
-interface Power { id: number; type: PickupType; x: number; y: number }
+interface Power {
+  id: number; type: PickupType; x: number; y: number;
+  /** Seconds until it vanishes. Without it, it stays. */
+  left?: number;
+}
 
 const ENEMY: Record<EnemyType, { r: number; hp: number; speed: number }> = {
   grunt: { r: 16, hp: 2, speed: 150 },
@@ -153,7 +157,7 @@ export class Game {
     for (const id of ids) this.addPlayer(id);
   }
 
-  /** `waiting` players come in like after a death, so switching out and back is no free revive. */
+  /** `waiting` players come in like after a death, so switching out and back is no free revive or healing. */
   addPlayer(id: number, waiting = false): void {
     const p: Player = {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
@@ -162,8 +166,9 @@ export class Game {
       score: 0, deaths: 0, stats: { dealt: 0, taken: 0, weaponDamage: new Map(), bonuses: new Map(), weapons: 0 }, queue: [], budget: 0, ack: 0,
     };
     const waveRunning = this.wave > 0 && this.intermission === 0;
-    if (waiting && this.countdown === 0 && (this.mode === 'deathmatch' || waveRunning)) {
-      Object.assign(p, { alive: false, hp: 0, respawn: RESPAWN_SECONDS });
+    if (waiting && this.countdown === 0) {
+      if (this.mode === 'deathmatch' || waveRunning) Object.assign(p, { alive: false, hp: 0, respawn: RESPAWN_SECONDS });
+      else p.hp = WAVE_HEAL; // between waves, like the fallen
     }
     this.players.set(id, p);
   }
@@ -228,7 +233,7 @@ export class Game {
       bullets: this.bullets.map((b) => [b.id, Math.round(b.x), Math.round(b.y), b.owner, WEAPON_TYPES.indexOf(b.weapon)]),
       enemies: this.enemies.map((e) =>
         [e.id, e.type, Math.round(e.x), Math.round(e.y), round(e.hp / e.maxHp), e.spawn > 0 ? 1 : 0, e.owner, e.owner === ROBOT ? 0 : round(e.left)]),
-      powers: this.powers.map((u) => [u.id, u.type, u.x, u.y]),
+      powers: this.powers.map((u) => [u.id, u.type, u.x, u.y, round(u.left ?? 0)]),
       bricks: this.bricks.map((c) => round(c.hp)),
       crates: this.crates.map((c) => [c.id, c.x, c.y, round(c.hp)]),
       events,
@@ -349,13 +354,13 @@ export class Game {
     this.damageWalls((at) => dist(b, at) < BLAST_RADIUS, b.damage);
   }
 
-  private revive(p: Player): void {
+  private revive(p: Player, hp = MAX_HP): void {
     if (!p.alive) {
       Object.assign(p, newMover(this.pickSpawn()));
       p.alive = true;
       p.safe = 1.5;
     }
-    p.hp = MAX_HP;
+    p.hp = hp;
   }
 
   /** The spawn point farthest from anything dangerous. */
@@ -584,7 +589,7 @@ export class Game {
     crate.hp -= damage;
     if (crate.hp > 0) return;
     this.crates = this.crates.filter((c) => c !== crate);
-    this.powers.push({ id: this.nextId++, type: crate.type, x: crate.x, y: crate.y });
+    this.powers.push({ id: this.nextId++, type: crate.type, x: crate.x, y: crate.y, left: PICKUP_SECONDS });
     this.events.push({ k: 'break', x: crate.x, y: crate.y, crate: true });
     this.updateWalls();
   }
@@ -646,6 +651,7 @@ export class Game {
       if (weapons < MAX_WEAPONS) this.addCrate(this.pick(missing) as PickupType);
     }
     this.powers = this.powers.filter((u) => {
+      if (u.left !== undefined && (u.left -= DT) <= 0) return false;
       const p = [...this.players.values()].find((q) => q.alive && dist(q, u) < PLAYER_R + 18
         && (u.type !== 'health' || q.hp < MAX_HP));
       if (!p) return true;
@@ -696,7 +702,7 @@ export class Game {
     if (this.wave > 0 && this.intermission === 0) {
       this.intermission = INTERMISSION;
       this.bullets = [];
-      for (const p of this.players.values()) this.revive(p);
+      for (const p of this.players.values()) this.revive(p, Math.min(MAX_HP, p.hp + WAVE_HEAL));
     }
     this.intermission = Math.max(0, this.intermission - DT);
     if (this.intermission === 0) this.startWave(this.wave + 1);

@@ -16,6 +16,9 @@ export function disc(g: CanvasRenderingContext2D, x: number, y: number, r: numbe
   g.arc(x, y, r, 0, Math.PI * 2);
 }
 
+/** Pickups blink for their last three seconds; `left` is 0 if they stay. */
+export const blinkedOut = (left: number, time: number) => left > 0 && left < 3 && time % 400 < 130;
+
 /** Draws a pickup centred on a point, the same in the arena and in the overview. */
 export function drawPickup(g: CanvasRenderingContext2D, type: PickupType | 'pistol', x: number, y: number): void {
   if (type in WEAPONS) {

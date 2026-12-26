@@ -3,7 +3,7 @@ import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics
 import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
 import { Effects } from './effects.ts';
-import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, disc, drawArrow, drawPickup, drawWeapon, pickupColor } from './icons.ts';
+import { PICKUP_LABEL, POWER_COLOR, WEAPON_COLOR, blinkedOut, disc, drawArrow, drawPickup, drawWeapon, pickupColor } from './icons.ts';
 
 export const COLORS = ['#ffd23f', '#3fc6ff', '#ff7ac8', '#7dff8a', '#ff9a3f', '#b68cff', '#f4eefb', '#2fe0c0'];
 const ROBOT_COLOR = '#ff4d4d';
@@ -98,7 +98,7 @@ export class Renderer {
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
       this.fx.below(world, colorOf, dt);
-      for (const p of world.powers) this.power(p[1], p[2], p[3], world.time);
+      for (const p of world.powers) if (!blinkedOut(p[4], world.time)) this.power(p[1], p[2], p[3], world.time);
       const mine = world.players.find((p) => p.id === me && p.alive);
       if (mine) this.aimLine(mine, colorOf(me), walls);
       for (const e of world.enemies) this.enemy(e, colorOf(e[6]), world);

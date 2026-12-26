@@ -861,3 +861,38 @@ test('a reflected shot counts for the katana', () => {
   }
   assert.deepEqual([statsOf(game, 1).dealt, statsOf(game, 1).favoriteWeapon], [1, 'katana']);
 });
+
+test('a cleared co-op wave heals 2, and the fallen return with 2', () => {
+  const game = started('coop', [1, 2, 3]);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  [1, 4.5, 0].forEach((hp, i) => Object.assign(game.players.get(i + 1)!, { hp, alive: hp > 0 }));
+  game.step();
+  assert.deepEqual([1, 2, 3].map((id) => game.players.get(id)!.hp), [3, 5, 2]);
+  run(game, 1);
+  assert.deepEqual([1, 2, 3].map((id) => game.players.get(id)!.hp), [3, 5, 2], 'only once');
+  game.removePlayer(1);
+  game.addPlayer(1, true);
+  assert.equal(game.players.get(1)!.hp, 2, 'switching out and back between waves does not heal');
+});
+
+test('deathmatch respawns still give full health', () => {
+  const game = started('deathmatch', [1]);
+  Object.assign(game.players.get(1)!, { alive: false, hp: 0, respawn: 0.1 });
+  run(game, 0.2);
+  assert.equal(game.players.get(1)!.hp, 5);
+});
+
+test('pickups from crates vanish after ten seconds, health stays', () => {
+  const game = started('deathmatch', [1]);
+  place(game, 1, 60, 840);
+  run(game, 2.1);
+  const [crate] = game.crates;
+  (game as any).damageCrate(crate, 9);
+  game.powers.push({ id: 99, type: 'health', x: 800, y: 260 });
+  const lying = () => game.powers.some((u) => u.type === crate.type);
+  run(game, 9.9);
+  assert.ok(lying());
+  run(game, 0.2);
+  assert.ok(!lying());
+  assert.ok(game.powers.some((u) => u.id === 99));
+});
