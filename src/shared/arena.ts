@@ -69,7 +69,7 @@ const classic: ArenaMap = {
   laser: null,
 };
 
-/** The top left quarter: # wall, % brick, S spawn, o pickup spot. The others mirror it. */
+/** The top left quarter without the centre: # wall, % brick, S spawn, o pickup spot. The others mirror it. */
 const COURTYARD = [
   '####################',
   '#...................',
@@ -79,12 +79,22 @@ const COURTYARD = [
   '#......#............',
   '#......#...........o',
   '#..%...%..o.........',
-  '#..%...%....#.#.##..',
-  '#..%...%....#.#.##o.',
-  '#..%.........%......',
+  '#..%...%............',
+  '#..%...%..........o.',
+  '#..%................',
 ];
+/** The left half of the centre, whose top and bottom differ. The right half mirrors it. */
+const CENTRE = [
+  '#.#.##',
+  '%.....',
+  '%.....',
+  '##.##.',
+];
+const CENTRE_X = 12, CENTRE_Y = 9;
 const find = (sign: string): Rect[] => COURTYARD.flatMap((row, y) =>
-  [...row].flatMap((c, x) => (c === sign && x > 0 && y > 0 ? quad(x, y, 1, 1) : [])));
+  [...row].flatMap((c, x) => (c === sign && x > 0 && y > 0 ? quad(x, y, 1, 1) : []))).concat(CENTRE.flatMap((row, y) =>
+  [...row].flatMap((c, x) => (c === sign
+    ? [cells(CENTRE_X + x, CENTRE_Y + y, 1, 1), cells(COLS - 1 - CENTRE_X - x, CENTRE_Y + y, 1, 1)] : []))));
 
 const courtyard: ArenaMap = {
   name: 'Courtyard',

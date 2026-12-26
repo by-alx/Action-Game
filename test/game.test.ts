@@ -916,9 +916,12 @@ test('the courtyard follows its drawing', () => {
     '#.S..................................S.#',
     '#......##%%%##............##%%%##......#',
     '#......#........................#......#',
+    '#..%...%........................%...%..#',
     '#..%...%....#.#.##....##.#.#....%...%..#',
-    '#..%.........%............%.........%..#',
-    '#..%...%....#.#.##....##.#.#....%...%..#',
+    '#..%........%..............%........%..#',
+    '#..%........%..............%........%..#',
+    '#..%...%....##.##......##.##....%...%..#',
+    '#..%...%........................%...%..#',
     '#......#........................#......#',
     '#......##%%%##............##%%%##......#',
     '#.S..................................S.#',
@@ -931,7 +934,7 @@ test('the courtyard follows its drawing', () => {
   };
   const rows = Array.from({ length: 22 }, (_, y) => Array.from({ length: 40 }, (_, x) => at(x, y)).join(''));
   // Rows of the arena that show each line of the drawing.
-  assert.deepEqual([0, 1, 4, 5, 9, 10, 12, 15, 17, 18, 21].map((y) => rows[y]), drawing);
+  assert.deepEqual([0, 1, 4, 5, 8, 9, 10, 11, 12, 13, 15, 17, 18, 21].map((y) => rows[y]), drawing);
 });
 
 /** A courtyard match, just as the laser switches on for the first time. */
@@ -1029,18 +1032,25 @@ test('no spot in the reach of the laser stays safe for long', () => {
   }
 });
 
-test('the thick walls stop the laser, so between them is safe, but not above, below or beside', () => {
-  const over = [660, 700, 900, 940]; // the thick walls span 640-720 and 880-960
-  for (const x of over) assert.deepEqual(beams(MAPS.courtyard.walls, x), [[40, 320], [560, 840]]);
-  for (const x of [620, 740, 800, 860, 980]) assert.deepEqual(beams(MAPS.courtyard.walls, x), [[40, 840]]);
-  for (const [y, hp] of [[440, 5], [300, 1], [580, 1]]) {
+test('the solid walls in the centre stop the laser from above and below', () => {
+  const { walls } = MAPS.courtyard;
+  // The upper wide wall spans 640-720, the lower one 600-680; the right side mirrors them.
+  for (const x of [660, 940]) assert.deepEqual(beams(walls, x), [[40, 360], [520, 840]]);
+  for (const x of [700, 900]) assert.deepEqual(beams(walls, x), [[40, 360], [400, 840]]);
+  for (const x of [630, 970]) assert.deepEqual(beams(walls, x), [[40, 480], [520, 840]]);
+  for (const x of [740, 800, 860]) assert.deepEqual(beams(walls, x), [[40, 840]]);
+  const follow = (y: number, from: number, to: number) => {
     const { game, x } = lasered('deathmatch', [1]);
-    for (let i = 0; i < 120 && x() > 890; i++) {
-      if (x() < 940) place(game, 1, x(), y);
+    for (let i = 0; i < 120 && x() > from; i++) {
+      if (x() < to) place(game, 1, x(), y);
       game.step();
     }
-    assert.equal(game.players.get(1)!.hp, hp, `at y ${y}`);
-  }
+    return game.players.get(1)!.hp;
+  };
+  assert.equal(follow(440, 924, 956), 5, 'between two walls');
+  assert.equal(follow(440, 890, 915), 1, 'open below');
+  assert.equal(follow(340, 924, 956), 1, 'above');
+  assert.equal(follow(540, 924, 956), 1, 'below');
 });
 
 test('the courtyard has two pickup spots per side, and the rest where the laser hits', () => {
