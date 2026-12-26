@@ -10,7 +10,7 @@ import {
   type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
-  ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type Result, type WorldSnap,
+  ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type PowerType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
   BLAST_RADIUS, BOW_DRAW_SECONDS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, REFLECT_SECONDS,
@@ -46,14 +46,28 @@ interface Player extends Mover {
   /** Seconds left in which the katana swing reflects shots. */
   reflect: number;
   shield: boolean; triple: number; bounce: number; shock: number; vampire: number; berserk: number;
-  score: number; deaths: number;
+  score: number; deaths: number; stats: Stats;
   queue: Input[]; budget: number; ack: number;
 }
+
+interface Stats {
+  dealt: number; taken: number;
+  /** Damage by weapon. Allied robots only count towards the total. */
+  weaponDamage: Map<WeaponType, number>;
+  bonuses: Map<PowerType, number>; weapons: number;
+}
+
+const count = <T>(map: Map<T, number>, key: T, by = 1) => map.set(key, (map.get(key) ?? 0) + by);
+/** The key with the highest value; the first one on a tie. */
+const top = <T>(map: Map<T, number>): T | null =>
+  [...map].reduce<[T | null, number]>((a, b) => (b[1] > a[1] ? b : a), [null, 0])[0];
 
 interface Bullet extends Flight {
   id: number; owner: number; bouncesLeft: number; bounced: boolean; life: number; damage: number;
   /** Fired by an allied robot, for its owner. */
   ally: boolean;
+  /** Sent back by a katana, which gets the credit. */
+  reflected: boolean;
   /** What fired it; robots use plain bullets. */
   weapon: WeaponType;
   /** Damage this trigger pull has dealt to each player. Shared by a triple shot, which only counts its best hit. */
@@ -145,7 +159,7 @@ export class Game {
       ...newMover(this.pickSpawn()), id, aim: 0, hp: MAX_HP, alive: true, respawn: 0,
       safe: 1.5, immune: 0, fireCd: 0, weapon: 'pistol', weaponLeft: 0, draw: 0, reflect: 0, shield: false, triple: 0, bounce: 0,
       shock: 0, vampire: 0, berserk: 0,
-      score: 0, deaths: 0, queue: [], budget: 0, ack: 0,
+      score: 0, deaths: 0, stats: { dealt: 0, taken: 0, weaponDamage: new Map(), bonuses: new Map(), weapons: 0 }, queue: [], budget: 0, ack: 0,
     };
     const waveRunning = this.wave > 0 && this.intermission === 0;
     if (waiting && this.countdown === 0 && (this.mode === 'deathmatch' || waveRunning)) {
@@ -170,7 +184,11 @@ export class Game {
 
   results(): Result[] {
     return [...this.players.values()]
-      .map(({ id, score, deaths }) => ({ id, score, deaths }))
+      .map(({ id, score, deaths, stats }) => ({
+        id, score, deaths, dealt: round(stats.dealt), taken: round(stats.taken),
+        bonuses: [...stats.bonuses.values()].reduce((a, b) => a + b, 0), weapons: stats.weapons,
+        favoriteBonus: top(stats.bonuses), favoriteWeapon: top(stats.weaponDamage),
+      }))
       .sort((a, b) => b.score - a.score || a.deaths - b.deaths);
   }
 
@@ -294,7 +312,7 @@ export class Game {
     const { damage, life, pierce, pierceEnemies } = WEAPONS[weapon];
     this.bullets.push({
       id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, struck: [], weapon, dealt, ally,
+      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, struck: [], weapon, dealt, ally, reflected: false,
       pierceEnemies, passed: new Set(),
     });
   }
@@ -308,7 +326,7 @@ export class Game {
     const players = [...this.players.values()].filter((q) => this.hostile(p.id, q.id) && q.alive && reaches(q, PLAYER_R));
     const enemies = this.enemies.filter((e) => this.hostile(p.id, e.owner) && inArc(e, e.r) && (e.type === 'boss' || reaches(e, e.r)));
     for (const q of players) this.hurtPlayer(q, { by: p.id, damage, bounced: false, weapon: 'katana' });
-    for (const e of enemies) this.hurtEnemy(e, damage, p.id, e);
+    for (const e of enemies) this.hurtEnemy(e, damage, p.id, e, 'katana');
     this.damageWalls((at) => inArc(at, 0), damage);
   }
 
@@ -327,7 +345,7 @@ export class Game {
     for (const { p, damage } of players) {
       this.bulletHurts(b, p, damage);
     }
-    for (const { e, damage } of enemies) if (damage > 0) this.hurtEnemy(e, damage, b.owner, e);
+    for (const { e, damage } of enemies) if (damage > 0) this.hurtEnemy(e, damage, b.owner, e, this.creditOf(b));
     this.damageWalls((at) => dist(b, at) < BLAST_RADIUS, b.damage);
   }
 
@@ -364,6 +382,9 @@ export class Game {
     const attacker = this.players.get(hit.by);
     const damage = hit.damage * (p.berserk > 0 ? BERSERK_FACTOR : 1) * (attacker && attacker !== p && source !== 'ally' ? power(attacker) : 1);
     if (source === 'weapon' && attacker && attacker !== p) this.shock(attacker, p, hit.damage, hit.weapon);
+    const lost = Math.min(p.hp, damage);
+    p.stats.taken += lost;
+    if (attacker && attacker !== p) this.countDamage(attacker, lost, hit.weapon);
     p.hp -= damage;
     if (p.hp > 0) {
       this.events.push({ k: 'hit', x: round(p.x), y: round(p.y), v: p.id, damage });
@@ -415,7 +436,7 @@ export class Game {
       from = { x: next.x, y: next.y };
       path.push([Math.round(next.x), Math.round(next.y)]);
       const damage = hitDamage * SHOCK_SHARE;
-      if ('type' in next) this.hurtEnemy(next, damage, attacker.id, next, 'chain');
+      if ('type' in next) this.hurtEnemy(next, damage, attacker.id, next, weapon, 'chain');
       else this.hurtPlayer(next, { by: attacker.id, damage, bounced: false, weapon }, 'chain');
     }
     if (path.length > 1) this.events.push({ k: 'zap', path });
@@ -474,7 +495,7 @@ export class Game {
     if (!p) return false;
     const speed = Math.hypot(b.vx, b.vy);
     Object.assign(b, {
-      vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, owner: p.id, ally: false,
+      vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, owner: p.id, ally: false, reflected: true,
       life: WEAPONS[b.weapon].life, bounced: false, bouncesLeft: p.bounce > 0 ? BOUNCES_BOOSTED : 0,
       dealt: new Map(), passed: new Set(),
     });
@@ -497,7 +518,7 @@ export class Game {
       // Wild robots do get hit by each other's ricochets, except the boss, which would slowly defeat itself.
       const ricochet = b.bounced && b.owner === ROBOT && e.owner === ROBOT && e.type !== 'boss';
       if (!ricochet && !this.hostile(b.owner, e.owner)) continue;
-      if (!splash) this.hurtEnemy(e, b.damage, b.owner, b, b.ally ? 'ally' : 'weapon');
+      if (!splash) this.hurtEnemy(e, b.damage, b.owner, b, this.creditOf(b), b.ally ? 'ally' : 'weapon');
       if (!this.passes(b, e)) return true;
     }
     return false;
@@ -510,19 +531,29 @@ export class Game {
     return true;
   }
 
+  /** The player's weapon behind a shot, if any. */
+  private creditOf(b: Bullet): WeaponType | null {
+    return b.ally || b.owner === ROBOT ? null : b.reflected ? 'katana' : b.weapon;
+  }
+
+  private countDamage(p: Player, lost: number, weapon: WeaponType | null): void {
+    p.stats.dealt += lost;
+    if (weapon) count(p.stats.weaponDamage, weapon, lost);
+  }
+
   private bulletHurts(b: Bullet, p: Player, damage: number): void {
     const before = b.dealt.get(p.id) ?? 0;
     if (damage <= before) return;
     b.dealt.set(p.id, damage);
-    const weapon = b.ally || b.owner === ROBOT ? null : b.weapon;
-    this.hurtPlayer(p, { by: b.owner, damage: damage - before, bounced: b.bounced, weapon }, b.ally ? 'ally' : 'weapon');
+    this.hurtPlayer(p, { by: b.owner, damage: damage - before, bounced: b.bounced, weapon: this.creditOf(b) }, b.ally ? 'ally' : 'weapon');
   }
 
-  private hurtEnemy(e: Enemy, baseDamage: number, by: number, at: Vec, source: Source = 'weapon'): void {
+  private hurtEnemy(e: Enemy, baseDamage: number, by: number, at: Vec, weapon: WeaponType | null, source: Source = 'weapon'): void {
     if (e.spawn > 0 || e.hp <= 0) return;
     const attacker = this.players.get(by);
     const damage = baseDamage * (attacker && source !== 'ally' ? power(attacker) : 1);
-    if (source === 'weapon' && attacker) this.shock(attacker, e, baseDamage, null);
+    if (source === 'weapon' && attacker) this.shock(attacker, e, baseDamage, weapon);
+    if (attacker) this.countDamage(attacker, Math.min(e.hp, damage), weapon);
     e.hp -= damage;
     if (e.hp <= 0) this.killEnemy(e, by, source);
     else this.events.push({ k: 'hit', x: Math.round(at.x), y: Math.round(at.y), v: ROBOT, damage });
@@ -627,6 +658,8 @@ export class Game {
         p.weaponLeft = WEAPON_SECONDS;
         p.fireCd = 0;
       }
+      if (u.type in WEAPONS) p.stats.weapons++;
+      else if (u.type !== 'health') count(p.stats.bonuses, u.type as PowerType);
       this.events.push({ k: 'power', x: u.x, y: u.y, by: p.id, type: u.type });
       return false;
     });
@@ -777,7 +810,7 @@ export class Game {
       // Robots push each other apart, so they only ever just touch.
       if (e.ram > 0 || dist(t, e) > e.r + t.r + 3) return;
       e.ram = TOUCH_IMMUNITY;
-      this.hurtEnemy(t, 1, e.owner, t, source);
+      this.hurtEnemy(t, 1, e.owner, t, null, source);
     } else if (dist(t, e) < e.r + PLAYER_R - 2
       && this.hurtPlayer(t, { by: e.owner, damage: 1, bounced: false, weapon: null }, source)) t.immune = TOUCH_IMMUNITY;
   }

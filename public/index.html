@@ -39,7 +39,11 @@
     <section id="lobby" class="panel" hidden>
       <div id="results" hidden>
         <h2 id="results-title"></h2>
-        <table><thead><tr><th>Player</th><th id="score-head">Kills</th><th>Deaths</th></tr></thead><tbody id="results-body"></tbody></table>
+        <div class="scroll"><table>
+          <thead><tr><th>Player</th><th id="score-head">Kills</th><th>Deaths</th><th>Damage dealt</th><th>Damage taken</th><th>Weapons used</th><th>Bonuses used</th><th class="favorite">Favorite weapon</th><th class="favorite">Favorite bonus</th></tr></thead>
+          <tbody id="results-body"></tbody>
+        </table></div>
+        <p class="keys">The favorite weapon dealt the most damage. The favorite bonus was picked up most often.</p>
       </div>
       <div id="setup">
         <h2>Invite friends</h2>

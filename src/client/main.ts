@@ -1,14 +1,14 @@
 import { crateRect, solidWalls } from '../shared/arena.ts';
 import { DT } from '../shared/physics.ts';
 import {
-  MAX_PLAYERS, ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type ServerMsg, type WorldSnap,
+  MAX_PLAYERS, ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type PowerType, type ServerMsg, type WorldSnap,
 } from '../shared/protocol.ts';
-import { WEAPONS } from '../shared/weapons.ts';
+import { WEAPONS, type WeaponType } from '../shared/weapons.ts';
 import { isMuted, shotSounds, sounds, toggleMute, unlockAudio } from './audio.ts';
 import { listen, mouse, readControls, releaseAll } from './input.ts';
 import { Interpolator, Predictor } from './netstate.ts';
 import { PICKUP_LABEL } from './icons.ts';
-import { fillOverview } from './overview.ts';
+import { fillOverview, pickupIcon } from './overview.ts';
 import { COLORS, Renderer } from './render.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -158,6 +158,7 @@ function showScreens(): void {
   const host = room.host === me;
   $('setup').hidden = phase !== 'lobby';
   $('results').hidden = phase !== 'results';
+  $('lobby').classList.toggle('results', phase === 'results');
   $('start').hidden = !host;
   $('start').textContent = phase === 'results' ? 'Play again' : 'Start';
   $('back').hidden = !host || phase !== 'results';
@@ -206,10 +207,20 @@ function showResults(): void {
     : tie ? 'It’s a tie' : results[0] ? `${nameOf(results[0].id)} wins` : 'Round over';
   $('score-head').textContent = mode === 'coop' ? 'Score' : 'Kills';
   $('results-body').replaceChildren(...results.map((r) => {
-    const tr = el('tr');
-    tr.append(el('td', nameOf(r.id)), el('td', String(r.score)), el('td', String(r.deaths)));
+    const tr = el('tr', '', r.id === me ? 'me' : '');
+    const name = el('td');
+    name.append(dot(r.id), nameOf(r.id));
+    const numbers = [r.score, r.deaths, Math.round(r.dealt * 10) / 10, Math.round(r.taken * 10) / 10, r.weapons, r.bonuses];
+    tr.append(name, ...numbers.map((n) => el('td', String(n))), favorite(r.favoriteWeapon), favorite(r.favoriteBonus));
     return tr;
   }));
+}
+
+function favorite(type: WeaponType | PowerType | null): HTMLElement {
+  const cell = el('td', '', 'favorite');
+  if (!type) cell.textContent = 'None';
+  else cell.append(pickupIcon(type), type === 'pistol' ? WEAPONS.pistol.label : PICKUP_LABEL[type]);
+  return cell;
 }
 
 let scoresKey = '';

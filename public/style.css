@@ -60,6 +60,14 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--line); }
 th { font-weight: 400; color: var(--dim); }
 th:first-child, td:first-child { text-align: left; }
+th { line-height: 1.2; vertical-align: bottom; }
+td .dot { display: inline-block; margin-right: 7px; }
+tr.me { font-weight: 700; }
+td:first-child, td.favorite { white-space: nowrap; }
+th.favorite, td.favorite { padding-left: 18px; text-align: left; }
+td.favorite canvas { width: 41px; height: 30px; margin-right: 6px; vertical-align: middle; }
+.scroll { overflow-x: auto; }
+#lobby.results { width: min(1000px, calc(100% - 24px)); }
 
 .pair { display: flex; gap: 8px; margin-top: 8px; }
 .pair button { flex: 1; }

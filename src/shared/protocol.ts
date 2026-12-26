@@ -72,7 +72,15 @@ export interface WorldSnap {
 }
 
 export interface PlayerInfo { id: number; name: string; color: number; spectator: boolean }
-export interface Result { id: number; score: number; deaths: number }
+export interface Result {
+  id: number; score: number; deaths: number;
+  /** Health taken from enemies, and lost. */
+  dealt: number; taken: number;
+  /** How many were picked up; health doesn't count. */
+  bonuses: number; weapons: number;
+  /** The bonus picked up most often, and the weapon that dealt the most damage. */
+  favoriteBonus: PowerType | null; favoriteWeapon: WeaponType | null;
+}
 
 /** Inputs travel as [seq, mx, my, dash, fire, aim]. */
 export type InputTuple = [number, number, number, 0 | 1, 0 | 1, number];

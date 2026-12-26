@@ -4,7 +4,7 @@ import { Game } from './game.ts';
 
 interface Client { id: number; name: string; color: number; spectator: boolean; ws: WebSocket }
 
-const RESULTS_TICKS = 15 * 60;
+const RESULTS_TICKS = 30 * 60;
 const MAX_BUFFERED = 256 * 1024;
 
 /** A link-joinable room: its members, the lobby and the current match. */

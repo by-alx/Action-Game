@@ -35,6 +35,8 @@ Crates can also hold a bonus. They last 10 seconds unless noted and can be combi
 
 Health lies in the open. Your shots never hurt co-op teammates or allied robots. Only your own rockets can hurt you. Brick walls can be destroyed and grow back after 20 seconds.
 
+The results show each player's damage dealt and taken, how many weapons and bonuses they used, and their favorites: the weapon that dealt the most damage and the bonus they picked up most often.
+
 Controls: WASD or arrow keys to move, mouse to aim and shoot, Space, Shift or right click to dash. You can't be hurt while dashing.
 
 ## Run it

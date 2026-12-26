@@ -800,3 +800,64 @@ test('a sniper shot hurts two enemies standing against each other, but not a thi
   run(game, 0.5);
   assert.deepEqual(robots.map((e) => e.hp), [7, 7, 10]);
 });
+
+const statsOf = (game: Game, id: number) => game.results().find((r) => r.id === id)!;
+
+test('results count real damage, by weapon, without overkill', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 300, 100);
+  place(game, 2, 400, 100);
+  assert.equal(statsOf(game, 1).favoriteWeapon, null);
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.5);
+  arm(game, 1, 'sniper');
+  for (const seq of [2, 3]) { game.input(1, idle(seq, { fire: true })); run(game, 1.2); }
+  const { dealt, taken, favoriteWeapon, score } = statsOf(game, 1);
+  assert.deepEqual([dealt, taken, favoriteWeapon, score], [5, 0, 'sniper', 1]);
+  assert.deepEqual([statsOf(game, 2).dealt, statsOf(game, 2).taken], [0, 5]);
+});
+
+test('results count pickups, without health, and the most common bonus', () => {
+  const game = started('deathmatch', [1]);
+  const p = place(game, 1, 300, 100);
+  for (const type of ['speed', 'shield', 'shield', 'mp', 'katana', 'health'] as const) {
+    p.hp = 3;
+    game.powers = [{ id: 1, type, x: p.x, y: p.y }];
+    game.step();
+  }
+  const { bonuses, weapons, favoriteBonus } = statsOf(game, 1);
+  assert.deepEqual([bonuses, weapons, favoriteBonus], [3, 2, 'shield']);
+});
+
+test('own rockets only count as damage taken; allies and robots count as damage dealt', () => {
+  const solo = started('deathmatch', [1]);
+  place(solo, 1, 600, 150);
+  arm(solo, 1, 'rocket');
+  solo.input(1, idle(1, { fire: true }));
+  run(solo, 0.5);
+  assert.equal(statsOf(solo, 1).dealt, 0);
+  assert.equal(statsOf(solo, 1).taken, 5 - solo.players.get(1)!.hp);
+  assert.ok(statsOf(solo, 1).taken > 0);
+
+  const coop = started('coop', [1]);
+  Object.assign(coop, { wave: 1, spawnQueue: [] });
+  place(coop, 1, 100, 60);
+  coop.spawnEnemy('grunt', { x: 1400, y: 820 });
+  Object.assign(coop.enemies[0], { spawn: 0, speed: 0 });
+  giveAllies(coop, 1);
+  for (let i = 0; i < 15 / DT && coop.players.get(1)!.score === 0; i++) coop.step();
+  assert.deepEqual([statsOf(coop, 1).dealt, statsOf(coop, 1).favoriteWeapon], [2, null]);
+});
+
+test('a reflected shot counts for the katana', () => {
+  const game = started('deathmatch', [1, 2]);
+  place(game, 1, 200, 100);
+  place(game, 2, 460, 100);
+  arm(game, 1, 'katana');
+  game.input(2, idle(1, { fire: true, aim: Math.PI }));
+  for (let seq = 1; seq < 60; seq++) {
+    game.input(1, idle(seq, { fire: game.bullets.some((b) => b.owner === 2 && b.x < 290) }));
+    game.step();
+  }
+  assert.deepEqual([statsOf(game, 1).dealt, statsOf(game, 1).favoriteWeapon], [1, 'katana']);
+});

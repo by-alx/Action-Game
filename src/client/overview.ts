@@ -37,8 +37,7 @@ const BONUS_TEXT: Record<PowerType, string> = {
   health: `Restores ${HEAL} health. Lies in the open, not in a crate.`,
 };
 
-function row(type: PickupType | 'pistol', name: string, stats: string, text: string): HTMLElement {
-  const item = document.createElement('li');
+export function pickupIcon(type: PickupType | 'pistol'): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   const scale = Math.max(2, Math.ceil(devicePixelRatio || 1));
   canvas.width = 60 * scale;
@@ -46,13 +45,18 @@ function row(type: PickupType | 'pistol', name: string, stats: string, text: str
   const g = canvas.getContext('2d')!;
   g.scale(scale, scale);
   drawPickup(g, type, 30, 22);
+  return canvas;
+}
+
+function row(type: PickupType | 'pistol', name: string, stats: string, text: string): HTMLElement {
+  const item = document.createElement('li');
   const words = document.createElement('div');
   for (const [tag, content] of [['h4', name], ['small', stats], ['p', text]]) {
     const node = document.createElement(tag);
     node.textContent = content;
     words.append(node);
   }
-  item.append(canvas, words);
+  item.append(pickupIcon(type), words);
   return item;
 }
 
