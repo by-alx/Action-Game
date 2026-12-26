@@ -57,6 +57,11 @@
           <label><input type="radio" name="mode" value="deathmatch"><span><b>Deathmatch</b>Most kills in 2 minutes wins. Blowing yourself up costs a point.</span></label>
           <label><input type="radio" name="mode" value="coop"><span><b>Co-op waves</b>Survive the robots together. Each cleared wave heals 2 and brings back the fallen. Works solo.</span></label>
         </fieldset>
+        <fieldset id="maps">
+          <legend>Map</legend>
+          <label><input type="radio" name="map" value="classic"><canvas data-map="classic" width="160" height="88"></canvas><b>Classic</b></label>
+          <label><input type="radio" name="map" value="courtyard"><canvas data-map="courtyard" width="160" height="88"></canvas><span><b>Courtyard</b>With a laser</span></label>
+        </fieldset>
         <p class="keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim and shoot <kbd>Space</kbd> dodge</p>
         <p class="keys">Picked-up weapons last 12 seconds; kills add time. Shoot crates open to find weapons and bonuses, then grab them before they vanish. Brick walls break too, but grow back.</p>
       </div>

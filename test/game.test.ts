@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ALL_WALLS, BRICKS, PICKUP_SPOTS, SPAWNS, crateRect } from '../src/shared/arena.ts';
+import { MAPS, crateRect, type ArenaMap } from '../src/shared/arena.ts';
+import { laserAt } from '../src/shared/laser.ts';
 import type { WeaponType } from '../src/shared/weapons.ts';
 import { DASH_COOLDOWN, DT, PLAYER_R, stepBullet, wallAt, type Input } from '../src/shared/physics.ts';
 import { Predictor } from '../src/client/netstate.ts';
 import { Game } from '../src/server/game.ts';
 import { blockedGrid, flowField } from '../src/server/pathing.ts';
 
+const { bricks: BRICKS } = MAPS.classic;
+const wallsOf = (map: ArenaMap) => [...map.walls, ...map.bricks];
+const ALL_WALLS = wallsOf(MAPS.classic);
+
 const idle = (seq: number, extra: Partial<Input> = {}): Input =>
   ({ seq, mx: 0, my: 0, dash: false, fire: false, aim: 0, ...extra });
 
-function started(mode: 'deathmatch' | 'coop', ids: number[]): Game {
-  const game = new Game(mode, ids, () => 0.5);
+function started(mode: 'deathmatch' | 'coop', ids: number[], map = MAPS.classic): Game {
+  const game = new Game(mode, ids, () => 0.5, map);
   game.countdown = 0;
   for (const p of game.players.values()) p.safe = 0;
   return game;
@@ -20,10 +25,13 @@ const place = (game: Game, id: number, x: number, y: number) => Object.assign(ga
 const run = (game: Game, seconds: number) => { for (let i = 0; i < seconds / DT; i++) game.step(); };
 
 test('spawns and power-up spots are open and reachable', () => {
-  const field = flowField([SPAWNS[0]], blockedGrid(ALL_WALLS));
-  for (const s of [...SPAWNS, ...PICKUP_SPOTS]) {
-    assert.ok(!wallAt(s.x, s.y, PLAYER_R, ALL_WALLS), `${s.x},${s.y} is in a wall`);
-    assert.ok(field[Math.floor(s.y / 40) * 40 + Math.floor(s.x / 40)] >= 0);
+  for (const map of Object.values(MAPS)) {
+    const walls = wallsOf(map), field = flowField([map.spawns[0]], blockedGrid(walls));
+    assert.equal(map.spawns.length, 8);
+    for (const s of [...map.spawns, ...map.spots]) {
+      assert.ok(!wallAt(s.x, s.y, PLAYER_R, walls), `${map.name} ${s.x},${s.y} is in a wall`);
+      assert.ok(field[Math.floor(s.y / 40) * 40 + Math.floor(s.x / 40)] >= 0);
+    }
   }
 });
 
@@ -92,6 +100,7 @@ test('sending inputs faster than real time does not move you faster', () => {
 test('client prediction lands exactly where the server does', () => {
   const game = started('deathmatch', [1]);
   const client = new Predictor();
+  client.walls = game.walls;
   client.correct(0, game.moverOf(1).me);
   for (let i = 0; i < 200; i++) {
     const { seq, ...controls } = idle(0, { mx: Math.sin(i / 20), my: 1, dash: i === 50 });
@@ -106,6 +115,7 @@ test('client prediction lands exactly where the server does', () => {
 test('prediction stays smooth and accurate with 150 ms of lag', () => {
   const game = started('deathmatch', [1]);
   const client = new Predictor();
+  client.walls = game.walls;
   client.correct(0, game.moverOf(1).me);
   const up: Input[] = [], down: ReturnType<Game['moverOf']>[] = [];
   let last = client.position(1, 0);
@@ -394,11 +404,13 @@ test('shooting out part of a big wall opens a route, which closes again', () => 
 });
 
 test('crates in every spot at once leave all routes open and spawns clear', () => {
-  const walls = [...ALL_WALLS, ...PICKUP_SPOTS.map(crateRect)];
-  const grid = blockedGrid(walls);
-  const field = flowField([SPAWNS[0]], grid);
-  assert.equal(field.filter((d, i) => !grid[i] && d < 0).length, 0, 'cut-off cells');
-  for (const s of SPAWNS) assert.ok(!wallAt(s.x, s.y, PLAYER_R + 6, walls), `${s.x},${s.y}`);
+  for (const map of Object.values(MAPS)) {
+    const walls = [...wallsOf(map), ...map.spots.map(crateRect)];
+    const grid = blockedGrid(walls);
+    const field = flowField([map.spawns[0]], grid);
+    assert.equal(field.filter((d, i) => !grid[i] && d < 0).length, 0, `${map.name}: cut-off cells`);
+    for (const s of map.spawns) assert.ok(!wallAt(s.x, s.y, PLAYER_R + 6, walls), `${map.name} ${s.x},${s.y}`);
+  }
 });
 
 test('a crate hides its content until it is destroyed, then drops it', () => {
@@ -457,6 +469,7 @@ test('prediction matches the server with both movement bonuses under lag', () =>
   const game = started('deathmatch', [1]);
   Object.assign(place(game, 1, 100, 60), { speed: 2, doubleDash: 3 });
   const client = new Predictor();
+  client.walls = game.walls;
   client.correct(0, game.moverOf(1).me);
   const up: Input[] = [];
   const track: { x: number; y: number }[] = [{ x: 0, y: 0 }];
@@ -895,4 +908,123 @@ test('pickups from crates vanish after ten seconds, health stays', () => {
   run(game, 0.2);
   assert.ok(!lying());
   assert.ok(game.powers.some((u) => u.id === 99));
+});
+
+test('the courtyard follows its drawing', () => {
+  const drawing = [
+    '########################################',
+    '#.S..................................S.#',
+    '#......##%%%##............##%%%##......#',
+    '#......#........................#......#',
+    '#..%...%.....####......####.....%...%..#',
+    '#..%.........%............%.........%..#',
+    '#..%...%.....####......####.....%...%..#',
+    '#......#........................#......#',
+    '#......##%%%##............##%%%##......#',
+    '#.S..................................S.#',
+    '########################################',
+  ].map((l) => l.replaceAll('S', '.'));
+  const { walls, bricks } = MAPS.courtyard;
+  const at = (x: number, y: number) => {
+    const point = [x * 40 + 20, y * 40 + 20, 1] as const;
+    return wallAt(...point, bricks) ? '%' : wallAt(...point, walls) ? '#' : '.';
+  };
+  const rows = Array.from({ length: 22 }, (_, y) => Array.from({ length: 40 }, (_, x) => at(x, y)).join(''));
+  // Rows of the arena that show each line of the drawing.
+  assert.deepEqual([0, 1, 4, 5, 9, 10, 12, 15, 17, 18, 21].map((y) => rows[y]), drawing);
+});
+
+/** A courtyard match, just as the laser switches on for the first time. */
+function lasered(mode: 'deathmatch' | 'coop', ids: number[]): { game: Game; x: () => number } {
+  const game = started(mode, ids, MAPS.courtyard);
+  Object.assign(game, { wave: 1, spawnQueue: [], time: 5.99 });
+  for (const id of ids) place(game, id, 60 + id * 30, 60);
+  return { game, x: () => laserAt(MAPS.courtyard.laser!, game.time).x };
+}
+
+test('the laser sweeps within its range, rests at first, warns and switches on and off', () => {
+  const laser = MAPS.courtyard.laser!;
+  const seen: string[] = [];
+  let last = laserAt(laser, 0);
+  assert.equal(last.x, 800);
+  for (let t = 0; t < 30; t += DT) {
+    const now = laserAt(laser, t);
+    assert.ok(now.x >= laser.from && now.x <= laser.to && Math.abs(now.x - last.x) < 3);
+    if (now.state !== seen.at(-1)) seen.push(now.state);
+    last = now;
+  }
+  assert.deepEqual(seen.slice(0, 5), ['off', 'warning', 'on', 'off', 'warning']);
+  assert.equal(laserAt(laser, 3).state, 'off', 'when the countdown ends');
+  assert.ok(laserAt(laser, 3.5).x > 800, 'heads right first');
+});
+
+test('the laser deals 4 damage once per second, also behind walls, and nobody scores', () => {
+  const { game, x } = lasered('deathmatch', [1, 2]);
+  const stay = () => place(game, 1, x(), 100);
+  for (let i = 0; i < 30; i++) { stay(); game.step(); }
+  assert.equal(game.players.get(1)!.hp, 1);
+  assert.equal(game.players.get(2)!.hp, 5, 'too far away');
+  for (let i = 0; i < 45; i++) { stay(); game.step(); }
+  assert.equal(game.players.get(1)!.alive, false);
+  const kill = game.snapshot().events.find((e) => e.k === 'kill');
+  assert.ok(kill?.k === 'kill' && kill.by === -2);
+  assert.deepEqual([...game.players.values()].map((p) => p.score), [0, 0]);
+});
+
+test('the laser hurts nobody while off, on the classic map, or during a dash; shields block it', () => {
+  const off = lasered('deathmatch', [1]);
+  off.game.time = 3;
+  for (let i = 0; i < 170; i++) { place(off.game, 1, off.x(), 100); off.game.step(); }
+  assert.equal(off.game.players.get(1)!.hp, 5);
+
+  const classic = started('deathmatch', [1]);
+  place(classic, 1, 800, 100);
+  run(classic, 12);
+  assert.equal(classic.players.get(1)!.hp, 5);
+
+  const shielded = lasered('deathmatch', [1]);
+  shielded.game.players.get(1)!.shield = true;
+  for (let i = 0; i < 50; i++) { place(shielded.game, 1, shielded.x(), 100); shielded.game.step(); }
+  assert.deepEqual([shielded.game.players.get(1)!.shield, shielded.game.players.get(1)!.hp], [false, 5]);
+
+  const dash = lasered('deathmatch', [1]);
+  run(dash.game, 0.1);
+  place(dash.game, 1, dash.x() - 60, 100);
+  for (let seq = 1; seq < 12; seq++) { dash.game.input(1, idle(seq, { mx: 1, dash: seq === 1 })); dash.game.step(); }
+  assert.ok(dash.game.players.get(1)!.x > dash.x() + 25, 'got across');
+  assert.equal(dash.game.players.get(1)!.hp, 5);
+});
+
+test('the laser hurts robots too', () => {
+  const { game, x } = lasered('coop', [1]);
+  game.spawnEnemy('boss', { x: 800, y: 440 });
+  const boss = game.enemies[0];
+  Object.assign(boss, { spawn: 0, speed: 0, cooldown: 99 });
+  for (let i = 0; i < 20; i++) { boss.x = x(); game.step(); }
+  assert.equal(boss.hp, boss.maxHp - 4);
+});
+
+test('matches run on the courtyard in both modes', () => {
+  for (const mode of ['deathmatch', 'coop'] as const) {
+    const game = new Game(mode, [1, 2, 3], Math.random, MAPS.courtyard);
+    for (let seq = 1; seq < 60 / DT && !game.over; seq++) {
+      for (const id of [1, 2, 3]) game.input(id, idle(seq, { mx: Math.cos(seq / 50 + id), my: Math.sin(seq / 70 + id), fire: true, aim: seq / 40 + id }));
+      game.step();
+      for (const e of [...game.players.values(), ...game.enemies]) assert.ok(e.x > 40 && e.x < 1560 && e.y > 40 && e.y < 840);
+    }
+  }
+});
+
+test('no spot in the reach of the laser stays safe for long', () => {
+  const laser = MAPS.courtyard.laser!;
+  for (let x = laser.from; x <= laser.to; x += 10) {
+    let last = 3, longest = 0;
+    for (let t = 3; t < 120; t += DT) {
+      const now = laserAt(laser, t);
+      if (now.state !== 'on' || Math.abs(now.x - x) > PLAYER_R) continue;
+      longest = Math.max(longest, t - last);
+      last = t;
+    }
+    assert.ok(longest < 12, `${x}: ${longest}`);
+  }
 });

@@ -5,6 +5,8 @@ A multiplayer arena shooter for the browser with seven weapons, ricochets and br
 - **Deathmatch**: most kills in two minutes wins. Blowing yourself up costs a point.
 - **Co-op waves**: survive robots together, with a boss every fifth wave. Also works solo.
 
+The host picks one of two maps in the lobby: Classic, or Courtyard, where a laser sweeps back and forth across the middle. It switches on and off, blinks for a second before it strikes, and deals 4 damage to players and robots alike, even behind walls. You can dash through it.
+
 Up to eight more people can watch. Join as a spectator from the invite link, or switch at any time with the button at the top. Switching out of a match resets your points, and coming back works like respawning.
 
 Everyone starts with a pistol. Weapons and bonuses are hidden in crates: destroy one to see what's inside, and grab it within 10 seconds before it vanishes. Weapons last 12 seconds, shown by the ring around the player. Kills with one add time, up to 12 seconds: 5 for a player, 2 for a robot.

@@ -1,7 +1,7 @@
-import { crateRect, solidWalls } from '../shared/arena.ts';
+import { ARENA_H, ARENA_W, MAPS, crateRect, solidWalls, type MapId } from '../shared/arena.ts';
 import { DT } from '../shared/physics.ts';
 import {
-  MAX_PLAYERS, ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type PowerType, type ServerMsg, type WorldSnap,
+  LASER, MAX_PLAYERS, ROBOT, ROOM_CODE, type ClientMsg, type GameEvent, type InputTuple, type Mode, type PlayerInfo, type PowerType, type ServerMsg, type WorldSnap,
 } from '../shared/protocol.ts';
 import { WEAPONS, type WeaponType } from '../shared/weapons.ts';
 import { isMuted, shotSounds, sounds, toggleMute, unlockAudio } from './audio.ts';
@@ -33,7 +33,7 @@ let waveShownUntil = 0;
 
 const roomFromUrl = () => location.hash.slice(1).toUpperCase();
 const send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
-const nameOf = (id: number) => (id === ROBOT ? 'A robot' : info.get(id)?.name ?? 'Someone');
+const nameOf = (id: number) => (id === ROBOT ? 'A robot' : id === LASER ? 'The laser' : info.get(id)?.name ?? 'Someone');
 const colorOf = (id: number) => COLORS[info.get(id)?.color ?? 6];
 
 // --- connection ---
@@ -61,7 +61,7 @@ function receive(msg: ServerMsg): void {
   if (msg.t === 'snap') {
     if (room?.phase !== 'playing') return;
     if (msg.w.bricks.join() !== latest?.bricks.join() || msg.w.crates.join() !== latest?.crates.join()) {
-      self.walls = solidWalls(msg.w.bricks, msg.w.crates.map(([, x, y]) => crateRect({ x, y })));
+      self.walls = solidWalls(MAPS[room.map], msg.w.bricks, msg.w.crates.map(([, x, y]) => crateRect({ x, y })));
     }
     latest = msg.w;
     world.push(msg.w, performance.now());
@@ -90,6 +90,7 @@ function receive(msg: ServerMsg): void {
       (document.activeElement as HTMLElement | null)?.blur();
     } else if (msg.phase !== 'playing') setBanner('');
     room = msg;
+    renderer.map = MAPS[msg.map];
     info = new Map(msg.players.map((p) => [p.id, p]));
     const nowSpectating = info.get(me)?.spectator ?? false;
     if (nowSpectating !== spectating) {
@@ -175,9 +176,25 @@ function showScreens(): void {
     if (tags) li.append(el('small', tags));
     return li;
   }));
-  $<HTMLFieldSetElement>('modes').disabled = !host;
+  for (const id of ['modes', 'maps']) $<HTMLFieldSetElement>(id).disabled = !host;
+  for (const radio of document.querySelectorAll<HTMLInputElement>('#maps input')) radio.checked = radio.value === room.map;
   for (const radio of document.querySelectorAll<HTMLInputElement>('#modes input')) radio.checked = radio.value === room.mode;
   if (phase === 'results') showResults();
+}
+
+/** A small plan of a map for the lobby. */
+function drawPlan(plan: HTMLCanvasElement, id: MapId): void {
+  const g = plan.getContext('2d')!;
+  const { walls, bricks, laser } = MAPS[id];
+  g.scale(plan.width / ARENA_W, plan.height / ARENA_H);
+  g.fillStyle = '#1b1525';
+  g.fillRect(0, 0, ARENA_W, ARENA_H);
+  g.fillStyle = '#a08cc4';
+  for (const w of walls) g.fillRect(w.x, w.y, w.w, w.h);
+  g.fillStyle = '#6a5a8c';
+  for (const b of bricks) g.fillRect(b.x, b.y, b.w, b.h);
+  g.fillStyle = '#ff5570';
+  if (laser) g.fillRect((laser.from + laser.to) / 2 - 12, 0, 24, ARENA_H);
 }
 
 function showSpectate(): void {
@@ -330,6 +347,8 @@ $('copy').addEventListener('click', async () => {
   setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1500);
 });
 $('modes').addEventListener('change', (e) => send({ t: 'mode', mode: (e.target as HTMLInputElement).value as Mode }));
+$('maps').addEventListener('change', (e) => send({ t: 'map', map: (e.target as HTMLInputElement).value as MapId }));
+for (const plan of document.querySelectorAll<HTMLCanvasElement>('#maps canvas')) drawPlan(plan, plan.dataset.map as MapId);
 $('start').addEventListener('click', () => send({ t: 'start' }));
 $('back').addEventListener('click', () => send({ t: 'lobby' }));
 $('mute').addEventListener('click', () => { toggleMute(); showMute(); $('mute').blur(); });

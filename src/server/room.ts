@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import { MAPS, type MapId } from '../shared/arena.ts';
 import { MAX_PLAYERS, MAX_SPECTATORS, type ClientMsg, type InputTuple, type Mode, type Phase, type Result, type ServerMsg } from '../shared/protocol.ts';
 import { Game } from './game.ts';
 
@@ -13,6 +14,7 @@ export class Room {
   private readonly clients = new Map<number, Client>();
   private phase: Phase = 'lobby';
   private mode: Mode = 'deathmatch';
+  private map: MapId = 'classic';
   private host = 0;
   private game: Game | null = null;
   private results: Result[] = [];
@@ -84,8 +86,11 @@ export class Room {
     if (msg.t === 'mode' && this.phase === 'lobby' && (msg.mode === 'coop' || msg.mode === 'deathmatch')) {
       this.mode = msg.mode;
       this.broadcastRoom();
+    } else if (msg.t === 'map' && this.phase === 'lobby' && Object.hasOwn(MAPS, msg.map)) {
+      this.map = msg.map;
+      this.broadcastRoom();
     } else if (msg.t === 'start' && this.phase !== 'playing' && this.playing.length > 0) {
-      this.game = new Game(this.mode, this.playing.map((c) => c.id));
+      this.game = new Game(this.mode, this.playing.map((c) => c.id), Math.random, MAPS[this.map]);
       this.phase = 'playing';
       this.broadcastRoom();
     } else if (msg.t === 'lobby' && this.phase === 'results') this.toLobby();
@@ -129,7 +134,7 @@ export class Room {
   private broadcastRoom(): void {
     const players = [...this.clients.values()].map(({ id, name, color, spectator }) => ({ id, name, color, spectator }));
     for (const c of this.clients.values()) {
-      send(c.ws, { t: 'room', phase: this.phase, mode: this.mode, host: this.host, players, results: this.results, wave: this.wave });
+      send(c.ws, { t: 'room', phase: this.phase, mode: this.mode, map: this.map, host: this.host, players, results: this.results, wave: this.wave });
     }
   }
 }

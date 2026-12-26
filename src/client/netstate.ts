@@ -1,4 +1,4 @@
-import { ALL_WALLS, type Rect } from '../shared/arena.ts';
+import type { Rect } from '../shared/arena.ts';
 import { newMover, nextDash, stepMover, type Input, type Mover } from '../shared/physics.ts';
 import type { WorldSnap } from '../shared/protocol.ts';
 
@@ -62,7 +62,7 @@ export class Predictor {
   private pending: Input[] = [];
   private seq = 0;
   alive = false;
-  walls: Rect[] = ALL_WALLS;
+  walls: Rect[] = [];
 
   get dashCd() { return nextDash(this.mover); }
 

@@ -53,5 +53,6 @@ export const sounds = {
   heal: () => tone('triangle', 330, 880, 0.22, 0.1),
   break: () => tone('square', 190, 55, 0.2, 0.07),
   power: () => { tone('triangle', 520, 780, 0.12, 0.1); setTimeout(() => tone('triangle', 780, 1170, 0.16, 0.1), 90); },
+  laser: () => { tone('sawtooth', 90, 210, 0.45, 0.07); tone('sine', 1200, 1900, 0.3, 0.03); },
   wave: () => tone('triangle', 220, 440, 0.5, 0.1),
 };

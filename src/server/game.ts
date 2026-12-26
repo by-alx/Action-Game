@@ -1,16 +1,17 @@
 import {
-  ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, PICKUP_SPOTS, SPAWNS, crateRect, solidWalls, type Rect, type Vec,
+  ARENA_H, ARENA_W, BRICK_HP, CELL, CRATE_HP, MAPS, crateRect, solidWalls, type ArenaMap, type Rect, type Vec,
 } from '../shared/arena.ts';
 import {
   ALLIES, ALLY_HP, ALLY_SECONDS, BERSERK_FACTOR, BONUSES, BONUS_SECONDS, BOUNCES_BOOSTED, HEAL, MAX_HP, PICKUP_SECONDS, SHOCK_JUMPS, SHOCK_REACH, SHOCK_SHARE, TIMED,
   VAMPIRE_HEAL, WAVE_HEAL, type TimedBonus,
 } from '../shared/bonuses.ts';
+import { COUNTDOWN, LASER_DAMAGE, LASER_PAUSE, LASER_R, laserAt } from '../shared/laser.ts';
 import {
   BULLET_R, DT, PLAYER_R, clearPath, newMover, resolveWalls, stepBullet, stepMover, wallAt,
   type Flight, type Input, type Mover,
 } from '../shared/physics.ts';
 import {
-  ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type PowerType, type Result, type WorldSnap,
+  LASER, ROBOT, hostile, type EnemyType, type GameEvent, type Mode, type PickupType, type PowerType, type Result, type WorldSnap,
 } from '../shared/protocol.ts';
 import {
   BLAST_RADIUS, BOW_DRAW_SECONDS, FLAME_R, KATANA_ARC, KATANA_REACH, PLAYER_KILL_SECONDS, REFLECT_SECONDS,
@@ -19,7 +20,6 @@ import {
 import { blockedGrid, flowField, nextStep, type Grid } from './pathing.ts';
 
 export const ROUND_SECONDS = 120;
-const COUNTDOWN = 3;
 /** After touching a robot, and after a shield breaks. Bullets give no protection. */
 const TOUCH_IMMUNITY = 0.8;
 const SHIELD_IMMUNITY = 0.5;
@@ -127,7 +127,8 @@ export class Game {
   bullets: Bullet[] = [];
   enemies: Enemy[] = [];
   powers: Power[] = [];
-  readonly bricks = BRICKS.map(() => ({ hp: BRICK_HP, rebuild: 0 }));
+  readonly map: ArenaMap;
+  readonly bricks: { hp: number; rebuild: number }[];
   crates: Crate[] = [];
   walls: Rect[] = [];
   time = 0;
@@ -148,10 +149,15 @@ export class Game {
   private fields = new Map<number, Int16Array>();
   private fieldTimer = 0;
   private grid: Grid = new Uint8Array();
+  private laserOn = false;
+  /** Seconds until the laser can hit someone again. */
+  private lasered = new Map<Player | Enemy, number>();
   private readonly random: () => number;
 
-  constructor(mode: Mode, ids: number[], random: () => number = Math.random) {
+  constructor(mode: Mode, ids: number[], random: () => number = Math.random, map: ArenaMap = MAPS.classic) {
     this.mode = mode;
+    this.map = map;
+    this.bricks = map.bricks.map(() => ({ hp: BRICK_HP, rebuild: 0 }));
     this.random = random;
     this.updateWalls();
     for (const id of ids) this.addPlayer(id);
@@ -207,6 +213,7 @@ export class Game {
     this.stepBullets();
     this.stepBricks();
     this.stepPowers();
+    this.stepLaser();
     this.stepEnemies();
     if (this.mode === 'coop') {
       this.stepWave(); // after the enemies, so a cleared wave counts in the same tick
@@ -367,8 +374,8 @@ export class Game {
   private pickSpawn(): Vec {
     const others: Vec[] = [...this.players.values()].filter((p) => p.alive);
     others.push(...this.enemies);
-    let best = SPAWNS[0], bestD = -1;
-    for (const s of SPAWNS) {
+    let best = this.map.spawns[0], bestD = -1;
+    for (const s of this.map.spawns) {
       const d = Math.min(9999, ...others.map((o) => dist(o, s)));
       if (d > bestD) { best = s; bestD = d; }
     }
@@ -567,7 +574,7 @@ export class Game {
   // --- breakable walls and crates ---
 
   private updateWalls(): void {
-    this.walls = solidWalls(this.bricks.map((c) => c.hp), this.crates.map((c) => c.rect));
+    this.walls = solidWalls(this.map, this.bricks.map((c) => c.hp), this.crates.map((c) => c.rect));
     this.grid = blockedGrid(this.walls);
     this.fieldTimer = 0;
   }
@@ -576,12 +583,12 @@ export class Game {
   private damageWall(wall: Rect, damage: number): void {
     const crate = this.crates.find((c) => c.rect === wall);
     if (crate) this.damageCrate(crate, damage);
-    else this.damageBrick(BRICKS.indexOf(wall), damage);
+    else this.damageBrick(this.map.bricks.indexOf(wall), damage);
   }
 
   /** Damages everything breakable whose centre is in the given area. */
   private damageWalls(inArea: (centre: Vec) => boolean, damage: number): void {
-    BRICKS.forEach((r, i) => { if (inArea({ x: r.x + CELL / 2, y: r.y + CELL / 2 })) this.damageBrick(i, damage); });
+    this.map.bricks.forEach((r, i) => { if (inArea({ x: r.x + CELL / 2, y: r.y + CELL / 2 })) this.damageBrick(i, damage); });
     for (const c of [...this.crates]) if (inArea(c)) this.damageCrate(c, damage);
   }
 
@@ -608,7 +615,7 @@ export class Game {
     brick.hp = Math.max(0, brick.hp - damage);
     if (brick.hp > 0) return;
     brick.rebuild = BRICK_REBUILD_SECONDS;
-    const r = BRICKS[index];
+    const r = this.map.bricks[index];
     this.events.push({ k: 'break', x: r.x + r.w / 2, y: r.y + r.h / 2, crate: false });
     this.updateWalls();
   }
@@ -618,10 +625,35 @@ export class Game {
       if (brick.hp > 0) return;
       brick.rebuild -= DT;
       // Wait for the space to clear, so nobody ends up inside a wall.
-      if (brick.rebuild > 0 || this.occupied(BRICKS[i])) return;
+      if (brick.rebuild > 0 || this.occupied(this.map.bricks[i])) return;
       brick.hp = BRICK_HP;
       this.updateWalls();
     });
+  }
+
+  // --- laser ---
+
+  /** Hurts everyone it touches, robots too, straight through walls. Dashing and shields help as usual. */
+  private stepLaser(): void {
+    if (!this.map.laser) return;
+    for (const [t, left] of this.lasered) {
+      if (left > DT) this.lasered.set(t, left - DT);
+      else this.lasered.delete(t);
+    }
+    const { x, state } = laserAt(this.map.laser, this.time);
+    const on = state === 'on';
+    if (on && !this.laserOn) this.events.push({ k: 'laser' });
+    this.laserOn = on;
+    if (!on) return;
+    const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && Math.abs(t.x - x) < r + LASER_R;
+    for (const p of this.players.values()) {
+      if (touches(p, PLAYER_R) && this.hurtPlayer(p, { by: LASER, damage: LASER_DAMAGE, bounced: false, weapon: null })) this.lasered.set(p, LASER_PAUSE);
+    }
+    for (const e of this.enemies) {
+      if (e.spawn > 0 || !touches(e, e.r)) continue;
+      this.hurtEnemy(e, LASER_DAMAGE, LASER, e, null);
+      this.lasered.set(e, LASER_PAUSE);
+    }
   }
 
   // --- pickups ---
@@ -680,7 +712,7 @@ export class Game {
 
   private freeSpot(): Vec | undefined {
     const taken = [...this.powers, ...this.crates];
-    return this.pick(PICKUP_SPOTS.filter((s) => !taken.some((u) => u.x === s.x && u.y === s.y) && !this.occupied(crateRect(s))));
+    return this.pick(this.map.spots.filter((s) => !taken.some((u) => u.x === s.x && u.y === s.y) && !this.occupied(crateRect(s))));
   }
 
   private pick<T>(list: T[]): T { return list[Math.floor(this.random() * list.length)]; }
@@ -724,8 +756,8 @@ export class Game {
   spawnEnemy(type: EnemyType, at?: Vec): void {
     const base = ENEMY[type];
     const alive = [...this.players.values()].filter((p) => p.alive);
-    const far = SPAWNS.filter((s) => alive.every((p) => dist(p, s) > 260));
-    const pos = at ?? this.pick(far.length > 0 ? far : SPAWNS);
+    const far = this.map.spawns.filter((s) => alive.every((p) => dist(p, s) > 260));
+    const pos = at ?? this.pick(far.length > 0 ? far : this.map.spawns);
     const hp = type === 'boss' ? base.hp + (this.players.size - 1) * 15 + this.wave * 2 : base.hp;
     this.enemies.push({
       id: this.nextId++, type, x: pos.x, y: pos.y, r: base.r, hp, maxHp: hp,

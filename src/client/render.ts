@@ -1,4 +1,5 @@
-import { ARENA_H, ARENA_W, BRICKS, BRICK_HP, CELL, CRATE_HP, WALLS, crateRect, type Rect } from '../shared/arena.ts';
+import { ARENA_H, ARENA_W, BRICK_HP, CELL, CRATE_HP, MAPS, crateRect, type ArenaMap, type Laser, type Rect } from '../shared/arena.ts';
+import { LASER_R, laserAt } from '../shared/laser.ts';
 import { BULLET_R, DASH_COOLDOWN, PLAYER_R, stepBullet } from '../shared/physics.ts';
 import { ROBOT, hostile, type EnemyType, type EnemySnap, type GameEvent, type PlayerInfo, type PickupType, type PlayerSnap, type WorldSnap } from '../shared/protocol.ts';
 import { BLAST_RADIUS, FLAME_R, KATANA_ARC, KATANA_REACH, WEAPONS, WEAPON_SECONDS, WEAPON_TYPES } from '../shared/weapons.ts';
@@ -21,6 +22,7 @@ const BLAST_SECONDS = 0.35;
 const SHAKE = 1.5;
 
 export class Renderer {
+  map: ArenaMap = MAPS.classic;
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private particles: Particle[] = [];
@@ -93,11 +95,12 @@ export class Renderer {
       this.ox * dpr + (Math.random() - 0.5) * wobble * s, this.oy * dpr + (Math.random() - 0.5) * wobble * s);
 
     this.arena(dt);
-    BRICKS.forEach((c, i) => this.brick(c, (world ? world.bricks[i] : BRICK_HP) / BRICK_HP));
+    this.map.bricks.forEach((c, i) => this.brick(c, (world ? world.bricks[i] : BRICK_HP) / BRICK_HP));
     for (const [, x, y, hp] of world?.crates ?? []) this.crate(crateRect({ x, y }), hp / CRATE_HP);
     if (world) {
       const colorOf = (id: number) => (id === ROBOT ? ROBOT_COLOR : COLORS[info.get(id)?.color ?? 6]);
       this.fx.below(world, colorOf, dt);
+      if (this.map.laser) this.laser(this.map.laser, world.time / 1000);
       for (const p of world.powers) if (!blinkedOut(p[4], world.time)) this.power(p[1], p[2], p[3], world.time);
       const mine = world.players.find((p) => p.id === me && p.alive);
       if (mine) this.aimLine(mine, colorOf(me), walls);
@@ -123,9 +126,51 @@ export class Renderer {
     g.strokeStyle = '#a08cc4';
     g.lineWidth = 6;
     g.lineJoin = 'round';
-    for (const w of WALLS) g.strokeRect(w.x, w.y, w.w, w.h);
+    for (const w of this.map.walls) g.strokeRect(w.x, w.y, w.w, w.h);
     g.fillStyle = '#4a3d63';
-    for (const w of WALLS) g.fillRect(w.x, w.y, w.w, w.h);
+    for (const w of this.map.walls) g.fillRect(w.x, w.y, w.w, w.h);
+  }
+
+  /** Its two emitters show where it is even when it's off. */
+  private laser(laser: Laser, time: number): void {
+    const { g } = this;
+    const { x, state } = laserAt(laser, time);
+    const top = CELL / 2, bottom = ARENA_H - CELL / 2;
+    const line = (from: number, y1: number, to: number, y2: number) => { g.beginPath(); g.moveTo(from, y1); g.lineTo(to, y2); g.stroke(); };
+    g.lineCap = 'round';
+    g.lineWidth = 6;
+    g.strokeStyle = '#2b223a';
+    for (const y of [top, bottom]) line(laser.from, y, laser.to, y);
+    if (state === 'on') {
+      g.globalCompositeOperation = 'lighter';
+      const flicker = 1 + 0.12 * Math.sin(time * 70);
+      for (const [width, color] of [[70, '#ff2a4a14'], [40, '#ff2a4a28'], [LASER_R * 2 + 6, '#ff3355aa']] as const) {
+        g.lineWidth = width * flicker;
+        g.strokeStyle = color;
+        line(x, top, x, bottom);
+      }
+      g.globalCompositeOperation = 'source-over';
+      g.lineWidth = LASER_R;
+      g.strokeStyle = '#ffe9ee';
+      line(x, top, x, bottom);
+    } else if (state === 'warning') {
+      g.globalAlpha = 0.45 + 0.35 * Math.sin(time * 30);
+      g.lineWidth = 3;
+      g.strokeStyle = '#ff5570';
+      g.setLineDash([4, 14]);
+      line(x, top, x, bottom);
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
+    for (const y of [top, bottom]) {
+      disc(g, x, y, 13);
+      g.fillStyle = '#100c16';
+      g.fill();
+      g.lineWidth = 4;
+      g.strokeStyle = state === 'off' ? '#8a4a5a' : '#ff5570';
+      g.stroke();
+    }
+    g.lineCap = 'butt';
   }
 
   /** A breakable wall. */

@@ -80,3 +80,19 @@ test('players and spectators have separate limits, and players keep distinct col
   const colors = a.last('room').players.filter((p) => !p.spectator).map((p) => p.color);
   assert.deepEqual([...colors].sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
+
+test('only the host picks the map, only in the lobby, and only a known one', () => {
+  const room = new Room('TEST');
+  const clients = [1, 2].map((id) => { const c = new Client(); room.add(id, `P${id}`, false, c as unknown as WebSocket); return c; });
+  const map = () => clients[0].last('room').map;
+  room.handle(2, { t: 'map', map: 'courtyard' });
+  assert.equal(map(), 'classic');
+  room.handle(1, { t: 'map', map: 'toString' as never });
+  assert.equal(map(), 'classic');
+  room.handle(1, { t: 'map', map: 'courtyard' });
+  assert.equal(map(), 'courtyard');
+  room.handle(1, { t: 'start' });
+  assert.equal((room as any).game.map.name, 'Courtyard');
+  room.handle(1, { t: 'map', map: 'classic' });
+  assert.equal(map(), 'courtyard');
+});

@@ -1,3 +1,4 @@
+import type { MapId } from './arena.ts';
 import type { Mover } from './physics.ts';
 import type { WeaponType } from './weapons.ts';
 
@@ -14,6 +15,8 @@ export const NAME_MAX = 14;
 
 /** Owner of the wild robots in co-op and everything they fire. Allied robots carry their player's id instead. */
 export const ROBOT = -1;
+/** Named as the attacker when the laser hits. */
+export const LASER = -2;
 
 /** Whether two sides fight each other. A side is a player's id, or ROBOT. */
 export const hostile = (coop: boolean, a: number, b: number): boolean =>
@@ -35,7 +38,9 @@ export type GameEvent =
   | { k: 'boom'; x: number; y: number; type: EnemyType; owner: number }
   | { k: 'power'; x: number; y: number; by: number; type: PickupType }
   | { k: 'break'; x: number; y: number; crate: boolean }
-  | { k: 'wave'; n: number };
+  | { k: 'wave'; n: number }
+  /** The laser switched on. */
+  | { k: 'laser' };
 
 export interface PlayerSnap {
   id: number; x: number; y: number; aim: number; hp: number; maxHp: number; alive: boolean;
@@ -65,7 +70,7 @@ export interface WorldSnap {
   bullets: BulletSnap[];
   enemies: EnemySnap[];
   powers: PowerSnap[];
-  /** Health of each brick wall, in the order of BRICKS. */
+  /** Health of each brick wall, in the order of the map's bricks. */
   bricks: number[];
   crates: CrateSnap[];
   events: GameEvent[];
@@ -90,11 +95,12 @@ export type ClientMsg =
   | { t: 'spectate'; on: boolean }
   | { t: 'in'; i: InputTuple[] }
   | { t: 'mode'; mode: Mode }
+  | { t: 'map'; map: MapId }
   | { t: 'start' }
   | { t: 'lobby' };
 
 export type ServerMsg =
   | { t: 'welcome'; id: number; room: string }
-  | { t: 'room'; phase: Phase; mode: Mode; host: number; players: PlayerInfo[]; results: Result[]; wave: number }
+  | { t: 'room'; phase: Phase; mode: Mode; map: MapId; host: number; players: PlayerInfo[]; results: Result[]; wave: number }
   | { t: 'error'; message: string }
   | { t: 'snap'; w: WorldSnap; ack: number; me: Mover | null };

@@ -46,12 +46,16 @@ button:disabled { opacity: .6; cursor: default; }
 #members small { color: var(--dim); }
 fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 legend { padding: 0 0 6px; }
-#modes label { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-#modes label:has(:checked) { border-color: var(--accent); }
-#modes:disabled label { cursor: default; }
-#modes input { accent-color: var(--accent); }
-#modes span { font-size: 14px; color: var(--dim); }
-#modes b { display: block; font-size: 16px; color: var(--text); }
+:is(#modes, #maps) label { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+:is(#modes, #maps) label:has(:checked) { border-color: var(--accent); }
+:is(#modes, #maps):disabled label { cursor: default; }
+:is(#modes, #maps) input { accent-color: var(--accent); }
+:is(#modes, #maps) span { font-size: 14px; color: var(--dim); }
+:is(#modes, #maps) b { display: block; font-size: 16px; color: var(--text); }
+#maps { grid-template-columns: 1fr 1fr; margin-top: 12px; }
+#maps legend { grid-column: 1 / -1; }
+#maps label { align-items: center; padding: 8px 12px; }
+#maps canvas { flex: none; width: 80px; height: 44px; border-radius: 3px; }
 .keys { font-size: 14px; margin: 14px 0 0; }
 kbd { margin-left: 8px; padding: 2px 6px; font: inherit; font-size: 12px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
 kbd:first-child { margin-left: 0; }
