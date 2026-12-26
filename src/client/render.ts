@@ -181,7 +181,7 @@ export class Renderer {
     const { g } = this;
     const { pierce, bounces } = WEAPONS[p.weapon];
     const speed = 560;
-    const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, pierce, inside: false };
+    const b = { x: p.x, y: p.y, vx: Math.cos(p.aim) * speed, vy: Math.sin(p.aim) * speed, pierce, inside: false, struck: [] };
     g.strokeStyle = color;
     g.globalAlpha = 0.32;
     g.lineWidth = 2;

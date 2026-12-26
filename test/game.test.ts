@@ -29,7 +29,7 @@ test('spawns and power-up spots are open and reachable', () => {
 
 test('bullets reflect, keep their speed and never leave the arena', () => {
   for (let a = 0.05; a < Math.PI * 2; a += 0.13) {
-    const b = { x: 800, y: 260, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, pierce: 0, inside: false };
+    const b = { x: 800, y: 260, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, pierce: 0, inside: false, struck: [] };
     for (let i = 0; i < 600; i++) {
       stepBullet(b, ALL_WALLS);
       assert.ok(!wallAt(b.x, b.y, 5, ALL_WALLS));
@@ -759,4 +759,44 @@ test('in co-op, a reflected robot shot hurts robots and does not bounce', () => 
   assert.equal(robot.hp, 1);
   assert.equal(reflected?.bouncesLeft, 0);
   assert.equal(game.players.get(1)!.hp, 5);
+});
+
+test('a sniper shot damages every touching block it passes, even if the first one breaks', () => {
+  const pair = [120, 160].map((x) => BRICKS.findIndex((b) => b.x === x && b.y === 320));
+  for (const [before, after] of [[[5, 5], [2, 2]], [[2, 5], [0, 2]], [[2, 2], [0, 0]]]) {
+    for (const [from, to, order] of [[80, 240, pair], [240, 80, [...pair].reverse()]] as const) {
+      const game = started('deathmatch', [1, 2]);
+      order.forEach((b, i) => { game.bricks[b].hp = before[i]; });
+      place(game, 1, from, 340);
+      place(game, 2, to, 340);
+      arm(game, 1, 'sniper');
+      game.input(1, idle(1, { fire: true, aim: from < to ? 0 : Math.PI }));
+      run(game, 0.3);
+      assert.deepEqual(order.map((b) => game.bricks[b].hp), after);
+      assert.equal(game.players.get(2)!.hp, 2, 'and still reaches the player behind');
+    }
+  }
+});
+
+test('a sniper shot near a seam damages only the block it goes through', () => {
+  const column = [280, 320, 360].map((y) => BRICKS.findIndex((b) => b.x === 280 && b.y === y));
+  const game = started('deathmatch', [1]);
+  place(game, 1, 230, 322);
+  arm(game, 1, 'sniper');
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.05);
+  assert.deepEqual(column.map((b) => game.bricks[b].hp), [5, 2, 5]);
+});
+
+test('a sniper shot hurts two enemies standing against each other, but not a third', () => {
+  const game = started('coop', [1]);
+  Object.assign(game, { wave: 1, spawnQueue: [] });
+  place(game, 1, 200, 60);
+  for (const x of [500, 532, 564]) game.spawnEnemy('grunt', { x, y: 60 });
+  const robots = [...game.enemies];
+  for (const e of robots) Object.assign(e, { spawn: 0, hp: 10, speed: 0 });
+  arm(game, 1, 'sniper');
+  game.input(1, idle(1, { fire: true }));
+  run(game, 0.5);
+  assert.deepEqual(robots.map((e) => e.hp), [7, 7, 10]);
 });

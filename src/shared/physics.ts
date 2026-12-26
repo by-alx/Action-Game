@@ -103,6 +103,8 @@ export interface Flight {
   pierce: number;
   /** True while passing through one. */
   inside: boolean;
+  /** Blocks it has damaged on the way through. They still count as wall if that broke them. */
+  struck: Rect[];
 }
 
 /**
@@ -110,7 +112,7 @@ export interface Flight {
  * entered it (`inside` is now true) or was reflected. Touching blocks count as one wall.
  */
 export function stepBullet(b: Flight, walls: Rect[], dt = DT): Rect | null {
-  if (b.inside && !wallAt(b.x, b.y, BULLET_R, walls)) b.inside = false;
+  if (b.inside && !wallAt(b.x, b.y, BULLET_R, walls) && !wallAt(b.x, b.y, BULLET_R, b.struck)) b.inside = false;
   const solid = b.inside ? BORDER : walls;
   const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
   if (b.pierce > 0 && !b.inside) {

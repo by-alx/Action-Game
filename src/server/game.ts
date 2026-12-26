@@ -294,7 +294,7 @@ export class Game {
     const { damage, life, pierce, pierceEnemies } = WEAPONS[weapon];
     this.bullets.push({
       id: this.nextId++, x: from.x, y: from.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, weapon, dealt, ally,
+      owner, bouncesLeft: bounces, bounced: false, life, damage, pierce, inside: false, struck: [], weapon, dealt, ally,
       pierceEnemies, passed: new Set(),
     });
   }
@@ -443,16 +443,27 @@ export class Game {
     const wall = stepBullet(b, this.walls, dt);
     if (wall) {
       if (b.weapon === 'rocket') { this.explode(b); return false; }
-      this.damageWall(wall, b.damage);
+      if (!b.inside) this.damageWall(wall, b.damage);
       if (b.weapon !== 'flame') this.events.push({ k: 'bounce', x: Math.round(b.x), y: Math.round(b.y) });
       if (!b.inside) {
         if (b.bouncesLeft-- <= 0) return false;
         b.bounced = true;
       }
     }
+    if (b.inside) this.damageInside(b);
     if (this.reflected(b) || !this.bulletHits(b)) return true;
     if (b.weapon === 'rocket') this.explode(b);
     return false;
+  }
+
+  /** A shot passing through a wall damages each block of it once. */
+  private damageInside(b: Bullet): void {
+    // Look at the tip, so a shot along a seam damages the block it is in, not the one it brushes.
+    const speed = Math.hypot(b.vx, b.vy);
+    const block = wallAt(b.x + (b.vx / speed) * BULLET_R, b.y + (b.vy / speed) * BULLET_R, 1, this.walls);
+    if (!block || b.struck.includes(block)) return;
+    b.struck.push(block);
+    this.damageWall(block, b.damage);
   }
 
   /** A swinging katana sends enemy shots where its player aims, and they become that player's. Flames can't be struck. */
