@@ -1075,3 +1075,29 @@ test('the first column of the courtyard centre and the space beside it are out o
   }
   assert.deepEqual([...game.players.values()].map((p) => p.stats.taken), [0, 0]);
 });
+
+test('the laser opens the crates it reaches, passes on, and their content runs out', () => {
+  const { game } = lasered('deathmatch', [1]);
+  const crate = (x: number, y: number) => {
+    const c = { id: x * 1000 + y, x, y, rect: crateRect({ x, y }), hp: 2, type: 'speed' as const };
+    game.crates.push(c);
+    return c;
+  };
+  const first = crate(820, 140), behind = crate(820, 260), covered = crate(800, 440), side = crate(420, 300);
+  Object.assign(game, { weaponTimer: 99, powerTimer: 99, healthTimer: 99 });
+  run(game, 2.5); // one strike from the top
+  assert.deepEqual(game.crates, [covered, side], 'not behind a solid wall or out of reach');
+  assert.deepEqual(game.powers.map((p) => [p.x, p.y, p.type]).sort(), [[first.x, first.y, 'speed'], [behind.x, behind.y, 'speed']]);
+  assert.ok(game.powers.every((p) => p.left! < 10 && p.left! > 7));
+  run(game, 10);
+  assert.equal(game.powers.some((p) => p.x === 820), false, 'vanished');
+});
+
+test('every crate in the middle of the courtyard is opened by the laser within 20 seconds', () => {
+  const { spots } = MAPS.courtyard;
+  const { game } = lasered('deathmatch', [1]);
+  Object.assign(game, { weaponTimer: 99, powerTimer: 99, healthTimer: 99 });
+  game.crates = spots.map((s, id) => ({ id, ...s, rect: crateRect(s), hp: 2, type: 'speed' }));
+  run(game, 20);
+  assert.deepEqual(game.crates.map((c) => c.x).sort((a, b) => a - b), [420, 420, 1180, 1180]);
+});

@@ -633,7 +633,7 @@ export class Game {
 
   // --- laser ---
 
-  /** Hurts everyone it touches, robots too. Permanent walls stop it. Dashing and shields help as usual. */
+  /** Hurts everyone it touches, robots too, and opens crates, so their content starts to run out. Permanent walls stop it. Dashing and shields help as usual. */
   private stepLaser(): void {
     if (!this.map.laser) return;
     for (const [t, left] of this.lasered) {
@@ -646,8 +646,9 @@ export class Game {
     this.laserOn = on;
     if (!on) return;
     const [top, bottom] = beam(this.map.walls, x, end);
-    const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && Math.abs(t.x - x) < r + LASER_R
-      && t.y + r > top && t.y - r < bottom;
+    const reaches = (t: Vec, r: number) => Math.abs(t.x - x) < r + LASER_R && t.y + r > top && t.y - r < bottom;
+    const touches = (t: Player | Enemy, r: number) => !this.lasered.has(t) && reaches(t, r);
+    for (const c of [...this.crates]) if (reaches(c, CELL / 2)) this.damageCrate(c, LASER_DAMAGE);
     for (const p of this.players.values()) {
       if (touches(p, PLAYER_R) && this.hurtPlayer(p, { by: LASER, damage: LASER_DAMAGE, bounced: false, weapon: null })) this.lasered.set(p, LASER_PAUSE);
     }
